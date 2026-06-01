@@ -87,3 +87,56 @@ def test_parse_result_free_text():
     result = classifier._parse_result("这应该是医学类文献")
     assert result.category_code == "UNKNOWN"
     assert result.low_confidence is True
+
+
+# ──────────────────────────────────────────────
+# 集成测试（需真实 API Key，标记为 skipif）
+# ──────────────────────────────────────────────
+import os
+
+requires_api_key = pytest.mark.skipif(
+    not os.environ.get("OPENAI_API_KEY") or os.environ.get("OPENAI_API_KEY") == "sk-placeholder",
+    reason="需要设置 OPENAI_API_KEY 环境变量"
+)
+
+
+@requires_api_key
+@pytest.mark.asyncio
+async def test_classify_integration():
+    """集成测试：完整的 Agent 分类流程（需要真实 API Key）。"""
+    from langchain_openai import ChatOpenAI
+    from app.config import get_settings
+    from app.rag.embeddings import create_embeddings
+    from app.rag.vectorstore import RuleVectorStore
+
+    settings = get_settings()
+
+    # 构建向量库
+    embeddings = create_embeddings()
+    vs = RuleVectorStore(embeddings)
+    vs.build_from_texts([
+        "医学影像类文献：涉及X光、CT、MRI等医学影像技术的文献归入R445类。",
+        "人工智能在医学中的应用：使用深度学习等AI技术辅助医学诊断的文献归入R319类。",
+        "计算机辅助诊断：利用计算机技术辅助疾病诊断的文献归入R445类。",
+        "深度学习算法研究：研究深度学习算法本身的文献归入TP183类。",
+    ])
+
+    # 创建分类器
+    llm = ChatOpenAI(
+        model=settings.openai_model,
+        api_key=settings.openai_api_key,
+        base_url=settings.openai_base_url,
+        temperature=0,
+    )
+    classifier = DocumentClassifier(llm=llm, vectorstore=vs)
+
+    # 分类
+    result = await classifier.classify(
+        "基于深度学习的肺部CT影像辅助诊断系统研究。"
+        "本文提出了一种基于卷积神经网络的肺部CT影像分析系统，"
+        "能够自动识别肺结节并辅助医生进行诊断。"
+    )
+
+    assert isinstance(result, ClassificationResult)
+    assert result.category_code != "UNKNOWN"
+    assert len(result.reasoning) > 0
