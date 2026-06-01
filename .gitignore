@@ -9,3 +9,5 @@ data/rules/
 *.egg-info/
 dist/
 build/
+.venv/
+venv/
