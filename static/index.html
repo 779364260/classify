@@ -1,0 +1,453 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>半导体文献分类智能体</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        primary: { 50: '#eff6ff', 100: '#dbeafe', 200: '#bfdbfe', 300: '#93c5fd', 400: '#60a5fa', 500: '#3b82f6', 600: '#2563eb', 700: '#1d4ed8', 800: '#1e40af', 900: '#1e3a8a' },
+                        accent: { 50: '#f0fdf4', 100: '#dcfce7', 400: '#4ade80', 500: '#22c55e', 600: '#16a34a' },
+                        danger: { 50: '#fef2f2', 100: '#fee2e2', 400: '#f87171', 500: '#ef4444', 600: '#dc2626' }
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        [x-cloak] { display: none !important; }
+        .fade-in { animation: fadeIn 0.4s ease-out; }
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
+        @keyframes pulse-ring { 0% { transform: scale(0.8); opacity: 1; } 100% { transform: scale(1.4); opacity: 0; } }
+        .spinner { border: 3px solid #e5e7eb; border-top-color: #3b82f6; border-radius: 50%; width: 24px; height: 24px; animation: spin 0.8s linear infinite; }
+        @keyframes spin { to { transform: rotate(360deg); } }
+        .drag-active { border-color: #3b82f6 !important; background-color: #eff6ff !important; }
+        .confidence-bar { transition: width 0.6s ease-out; }
+        .breadcrumb-item::after { content: '›'; margin: 0 6px; color: #9ca3af; }
+        .breadcrumb-item:last-child::after { content: ''; }
+    </style>
+</head>
+<body class="bg-gray-50 min-h-screen">
+
+    <!-- Header -->
+    <header class="bg-white border-b border-gray-200 shadow-sm">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 py-4 flex items-center justify-between">
+            <div class="flex items-center gap-3">
+                <div class="w-9 h-9 bg-primary-600 rounded-lg flex items-center justify-center">
+                    <svg class="w-5 h-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4"/></svg>
+                </div>
+                <div>
+                    <h1 class="text-lg font-semibold text-gray-900">半导体文献分类智能体</h1>
+                    <p class="text-xs text-gray-500">基于 RAG + LLM 的智能文献分类系统</p>
+                </div>
+            </div>
+            <div id="status-badge" class="flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-medium bg-gray-100 text-gray-600">
+                <span class="w-2 h-2 rounded-full bg-gray-400"></span>
+                <span id="status-text">检测中...</span>
+            </div>
+        </div>
+    </header>
+
+    <!-- Main Content -->
+    <main class="max-w-7xl mx-auto px-4 sm:px-6 py-6">
+        <div class="grid grid-cols-1 lg:grid-cols-5 gap-6">
+
+            <!-- Left Panel: Rules Management -->
+            <div class="lg:col-span-2 space-y-5">
+
+                <!-- Rules Upload Card -->
+                <div class="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden">
+                    <div class="px-5 py-4 border-b border-gray-100">
+                        <h2 class="text-sm font-semibold text-gray-900 flex items-center gap-2">
+                            <svg class="w-4 h-4 text-primary-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12"/></svg>
+                            规则管理
+                        </h2>
+                    </div>
+                    <div class="p-5">
+                        <div id="rules-drop-zone" class="border-2 border-dashed border-gray-300 rounded-lg p-6 text-center cursor-pointer hover:border-primary-400 hover:bg-primary-50/30 transition-all"
+                             onclick="document.getElementById('rules-input').click()">
+                            <svg class="w-8 h-8 mx-auto text-gray-400 mb-2" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
+                            <p class="text-sm text-gray-600">点击或拖拽上传规则文件</p>
+                            <p class="text-xs text-gray-400 mt-1">支持 .txt / .md 格式</p>
+                        </div>
+                        <input type="file" id="rules-input" accept=".txt,.md" class="hidden" onchange="handleRulesUpload(this)">
+                        <div id="rules-upload-progress" class="hidden mt-3">
+                            <div class="flex items-center gap-2 text-sm text-primary-600">
+                                <div class="spinner"></div>
+                                <span>正在上传并构建向量索引...</span>
+                            </div>
+                        </div>
+                        <div id="rules-upload-result" class="hidden mt-3 fade-in"></div>
+                    </div>
+                </div>
+
+                <!-- Rules Status Card -->
+                <div class="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden">
+                    <div class="px-5 py-4 border-b border-gray-100">
+                        <h2 class="text-sm font-semibold text-gray-900 flex items-center gap-2">
+                            <svg class="w-4 h-4 text-primary-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+                            规则状态
+                        </h2>
+                    </div>
+                    <div class="p-5 space-y-3" id="rules-status-content">
+                        <div class="text-center py-4 text-gray-400 text-sm">加载中...</div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Right Panel: Classification -->
+            <div class="lg:col-span-3 space-y-5">
+
+                <!-- PDF Upload Card -->
+                <div class="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden">
+                    <div class="px-5 py-4 border-b border-gray-100">
+                        <h2 class="text-sm font-semibold text-gray-900 flex items-center gap-2">
+                            <svg class="w-4 h-4 text-primary-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 21h10a2 2 0 002-2V9.414a1 1 0 00-.293-.707l-5.414-5.414A1 1 0 0012.586 3H7a2 2 0 00-2 2v14a2 2 0 002 2z"/></svg>
+                            文献分类
+                        </h2>
+                    </div>
+                    <div class="p-5">
+                        <div id="pdf-drop-zone" class="border-2 border-dashed border-gray-300 rounded-lg p-8 text-center cursor-pointer hover:border-primary-400 hover:bg-primary-50/30 transition-all"
+                             onclick="document.getElementById('pdf-input').click()">
+                            <svg class="w-10 h-10 mx-auto text-gray-400 mb-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12"/></svg>
+                            <p class="text-sm text-gray-600 font-medium">点击或拖拽上传 PDF 文献</p>
+                            <p class="text-xs text-gray-400 mt-1">上传后将自动进行分类</p>
+                            <div id="pdf-warn-no-rules" class="hidden mt-3 text-xs text-amber-600 bg-amber-50 rounded-md px-3 py-2">
+                                ⚠ 请先上传分类规则文件
+                            </div>
+                        </div>
+                        <input type="file" id="pdf-input" accept=".pdf" class="hidden" onchange="handlePdfUpload(this)">
+                    </div>
+                </div>
+
+                <!-- Classification Result -->
+                <div id="classification-progress" class="hidden bg-white rounded-xl border border-gray-200 shadow-sm p-5">
+                    <div class="flex items-center gap-3">
+                        <div class="spinner"></div>
+                        <div>
+                            <p class="text-sm font-medium text-gray-900">正在分类文献...</p>
+                            <p class="text-xs text-gray-500">RAG 检索规则 + LLM 推理中，请稍候</p>
+                        </div>
+                    </div>
+                </div>
+
+                <div id="classification-error" class="hidden bg-white rounded-xl border border-danger-200 shadow-sm overflow-hidden fade-in">
+                    <div class="px-5 py-4 bg-danger-50 border-b border-danger-100">
+                        <p class="text-sm font-semibold text-danger-700">分类失败</p>
+                    </div>
+                    <div class="p-5">
+                        <p id="error-message" class="text-sm text-danger-600"></p>
+                    </div>
+                </div>
+
+                <div id="classification-result" class="hidden fade-in space-y-4">
+                    <!-- Category Path -->
+                    <div class="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden">
+                        <div class="px-5 py-4 border-b border-gray-100 flex items-center justify-between">
+                            <h3 class="text-sm font-semibold text-gray-900">分类结果</h3>
+                            <span id="confidence-badge" class="text-xs font-medium px-2 py-0.5 rounded-full"></span>
+                        </div>
+                        <div class="p-5">
+                            <!-- Breadcrumb Path -->
+                            <div id="category-breadcrumb" class="flex items-center flex-wrap text-base font-medium mb-4"></div>
+                            <!-- Confidence Bar -->
+                            <div class="mt-2">
+                                <div class="flex justify-between text-xs text-gray-500 mb-1">
+                                    <span>置信度</span>
+                                    <span id="confidence-value"></span>
+                                </div>
+                                <div class="w-full bg-gray-200 rounded-full h-2">
+                                    <div id="confidence-bar" class="h-2 rounded-full confidence-bar" style="width: 0%"></div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Reasoning -->
+                    <div class="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden">
+                        <div class="px-5 py-3 border-b border-gray-100 cursor-pointer flex items-center justify-between" onclick="toggleSection('reasoning-body')">
+                            <h3 class="text-sm font-semibold text-gray-900">分类理由</h3>
+                            <svg id="reasoning-chevron" class="w-4 h-4 text-gray-400 transition-transform" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/></svg>
+                        </div>
+                        <div id="reasoning-body" class="px-5 py-4 text-sm text-gray-700 leading-relaxed whitespace-pre-wrap"></div>
+                    </div>
+
+                    <!-- Rule References -->
+                    <div class="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden">
+                        <div class="px-5 py-3 border-b border-gray-100 cursor-pointer flex items-center justify-between" onclick="toggleSection('references-body')">
+                            <h3 class="text-sm font-semibold text-gray-900">引用规则 <span id="references-count" class="text-gray-400 font-normal"></span></h3>
+                            <svg id="references-chevron" class="w-4 h-4 text-gray-400 transition-transform" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/></svg>
+                        </div>
+                        <div id="references-body" class="px-5 py-4 space-y-3"></div>
+                    </div>
+
+                    <!-- Low Confidence Warning -->
+                    <div id="low-confidence-warning" class="hidden bg-amber-50 border border-amber-200 rounded-xl p-4 fade-in">
+                        <div class="flex items-start gap-3">
+                            <svg class="w-5 h-5 text-amber-500 mt-0.5 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z"/></svg>
+                            <div>
+                                <p class="text-sm font-medium text-amber-800">低置信度结果</p>
+                                <p class="text-xs text-amber-700 mt-1">该分类的置信度低于 0.3，建议人工审核确认。</p>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+        </div>
+    </main>
+
+    <script>
+        const API_BASE = '';
+        let rulesLoaded = false;
+
+        // ── Init ──
+        document.addEventListener('DOMContentLoaded', () => {
+            fetchRulesStatus();
+            setupDragDrop('rules-drop-zone', 'rules-input', handleRulesFile);
+            setupDragDrop('pdf-drop-zone', 'pdf-input', handlePdfFile);
+        });
+
+        // ── Drag & Drop ──
+        function setupDragDrop(zoneId, inputId, handler) {
+            const zone = document.getElementById(zoneId);
+            ['dragenter', 'dragover'].forEach(evt => {
+                zone.addEventListener(evt, e => { e.preventDefault(); zone.classList.add('drag-active'); });
+            });
+            ['dragleave', 'drop'].forEach(evt => {
+                zone.addEventListener(evt, e => { e.preventDefault(); zone.classList.remove('drag-active'); });
+            });
+            zone.addEventListener('drop', e => {
+                const file = e.dataTransfer.files[0];
+                if (file) handler(file);
+            });
+        }
+
+        // ── API: Rules Status ──
+        async function fetchRulesStatus() {
+            try {
+                const res = await fetch(`${API_BASE}/rules/status`);
+                const data = await res.json();
+                rulesLoaded = data.loaded;
+                renderRulesStatus(data);
+                updateGlobalStatus(data);
+                updatePdfZone();
+            } catch {
+                document.getElementById('rules-status-content').innerHTML =
+                    '<div class="text-center py-4 text-danger-500 text-sm">无法连接服务</div>';
+            }
+        }
+
+        function renderRulesStatus(data) {
+            const el = document.getElementById('rules-status-content');
+            if (!data.loaded) {
+                el.innerHTML = `
+                    <div class="flex items-center gap-3 p-3 bg-gray-50 rounded-lg">
+                        <span class="w-3 h-3 rounded-full bg-gray-300 flex-shrink-0"></span>
+                        <div>
+                            <p class="text-sm font-medium text-gray-600">未加载规则</p>
+                            <p class="text-xs text-gray-400">请先上传分类规则文件</p>
+                        </div>
+                    </div>`;
+                return;
+            }
+            el.innerHTML = `
+                <div class="flex items-center gap-3 p-3 bg-accent-50 rounded-lg border border-accent-100">
+                    <span class="w-3 h-3 rounded-full bg-accent-500 flex-shrink-0"></span>
+                    <div class="flex-1">
+                        <p class="text-sm font-medium text-accent-700">规则已加载</p>
+                        <p class="text-xs text-accent-600">${data.chunk_count} 个规则片段 · ${data.document_count} 个文档</p>
+                    </div>
+                </div>
+                ${data.last_updated ? `<div class="text-xs text-gray-400 text-right">更新于 ${formatTime(data.last_updated)}</div>` : ''}`;
+        }
+
+        function updateGlobalStatus(data) {
+            const badge = document.getElementById('status-badge');
+            const text = document.getElementById('status-text');
+            if (data.loaded) {
+                badge.className = 'flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-medium bg-accent-50 text-accent-700 border border-accent-200';
+                text.textContent = '规则已加载';
+                badge.querySelector('span').className = 'w-2 h-2 rounded-full bg-accent-500';
+            } else {
+                badge.className = 'flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-medium bg-gray-100 text-gray-600';
+                text.textContent = '未加载规则';
+                badge.querySelector('span').className = 'w-2 h-2 rounded-full bg-gray-400';
+            }
+        }
+
+        function updatePdfZone() {
+            document.getElementById('pdf-warn-no-rules').classList.toggle('hidden', rulesLoaded);
+        }
+
+        // ── API: Upload Rules ──
+        function handleRulesUpload(input) {
+            if (input.files[0]) handleRulesFile(input.files[0]);
+        }
+
+        async function handleRulesFile(file) {
+            if (!file.name.match(/\.(txt|md)$/i)) {
+                showUploadResult('danger', '文件格式错误，请上传 .txt 或 .md 文件');
+                return;
+            }
+            const progress = document.getElementById('rules-upload-progress');
+            const result = document.getElementById('rules-upload-result');
+            progress.classList.remove('hidden');
+            result.classList.add('hidden');
+
+            const formData = new FormData();
+            formData.append('file', file);
+
+            try {
+                const res = await fetch(`${API_BASE}/rules/upload`, { method: 'POST', body: formData });
+                const data = await res.json();
+                if (!res.ok) throw new Error(data.detail || '上传失败');
+                showUploadResult('success', `${data.message}（${data.chunk_count} 个片段）`);
+                await fetchRulesStatus();
+            } catch (e) {
+                showUploadResult('danger', `上传失败: ${e.message}`);
+            } finally {
+                progress.classList.add('hidden');
+            }
+            // reset input
+            document.getElementById('rules-input').value = '';
+        }
+
+        function showUploadResult(type, msg) {
+            const el = document.getElementById('rules-upload-result');
+            const colors = type === 'success'
+                ? 'bg-accent-50 text-accent-700 border-accent-200'
+                : 'bg-danger-50 text-danger-700 border-danger-200';
+            el.className = `mt-3 px-3 py-2 rounded-lg text-sm border ${colors} fade-in`;
+            el.textContent = msg;
+        }
+
+        // ── API: Classify ──
+        function handlePdfUpload(input) {
+            if (input.files[0]) handlePdfFile(input.files[0]);
+        }
+
+        async function handlePdfFile(file) {
+            if (!file.name.toLowerCase().endsWith('.pdf')) {
+                showError('仅支持 PDF 文件格式');
+                return;
+            }
+            if (!rulesLoaded) {
+                showError('请先上传分类规则文件');
+                return;
+            }
+
+            // Show progress, hide previous result
+            document.getElementById('classification-progress').classList.remove('hidden');
+            document.getElementById('classification-result').classList.add('hidden');
+            document.getElementById('classification-error').classList.add('hidden');
+
+            const formData = new FormData();
+            formData.append('file', file);
+
+            try {
+                const res = await fetch(`${API_BASE}/classify`, { method: 'POST', body: formData });
+                const data = await res.json();
+                if (!res.ok) throw new Error(data.detail || '分类失败');
+                renderResult(data);
+            } catch (e) {
+                showError(e.message);
+            } finally {
+                document.getElementById('classification-progress').classList.add('hidden');
+                document.getElementById('pdf-input').value = '';
+            }
+        }
+
+        function showError(msg) {
+            document.getElementById('classification-error').classList.remove('hidden');
+            document.getElementById('classification-progress').classList.add('hidden');
+            document.getElementById('error-message').textContent = msg;
+        }
+
+        function renderResult(data) {
+            document.getElementById('classification-result').classList.remove('hidden');
+
+            // Breadcrumb
+            const parts = data.category_code.split('/');
+            const breadcrumb = document.getElementById('category-breadcrumb');
+            breadcrumb.innerHTML = parts.map((p, i) =>
+                `<span class="breadcrumb-item ${i === parts.length - 1 ? 'text-primary-600' : 'text-gray-500'}">${formatLabel(p)}</span>`
+            ).join('');
+
+            // Confidence
+            const conf = data.confidence;
+            const pct = Math.round(conf * 100);
+            document.getElementById('confidence-value').textContent = `${pct}%`;
+            const bar = document.getElementById('confidence-bar');
+            bar.style.width = `${pct}%`;
+            bar.className = `h-2 rounded-full confidence-bar ${conf >= 0.7 ? 'bg-accent-500' : conf >= 0.3 ? 'bg-amber-400' : 'bg-danger-500'}`;
+
+            // Confidence badge
+            const badge = document.getElementById('confidence-badge');
+            if (conf >= 0.7) {
+                badge.className = 'text-xs font-medium px-2 py-0.5 rounded-full bg-accent-50 text-accent-700 border border-accent-200';
+                badge.textContent = '高置信度';
+            } else if (conf >= 0.3) {
+                badge.className = 'text-xs font-medium px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200';
+                badge.textContent = '中置信度';
+            } else {
+                badge.className = 'text-xs font-medium px-2 py-0.5 rounded-full bg-danger-50 text-danger-700 border border-danger-200';
+                badge.textContent = '低置信度';
+            }
+
+            // Low confidence warning
+            document.getElementById('low-confidence-warning').classList.toggle('hidden', !data.low_confidence);
+
+            // Reasoning
+            document.getElementById('reasoning-body').textContent = data.reasoning || '无分类理由';
+
+            // Rule References
+            const refs = data.rule_references || [];
+            document.getElementById('references-count').textContent = refs.length ? `(${refs.length})` : '';
+            const refsBody = document.getElementById('references-body');
+            if (refs.length === 0) {
+                refsBody.innerHTML = '<p class="text-xs text-gray-400">无引用规则</p>';
+            } else {
+                refsBody.innerHTML = refs.map((ref, i) =>
+                    `<div class="p-3 bg-gray-50 rounded-lg text-xs text-gray-600 leading-relaxed border border-gray-100">
+                        <span class="text-primary-500 font-medium">规则 ${i + 1}</span>
+                        <p class="mt-1 whitespace-pre-wrap">${escapeHtml(ref)}</p>
+                    </div>`
+                ).join('');
+            }
+        }
+
+        // ── UI Helpers ──
+        function toggleSection(bodyId) {
+            const body = document.getElementById(bodyId);
+            const chevron = document.getElementById(bodyId.replace('body', 'chevron'));
+            const isHidden = body.classList.contains('hidden');
+            body.classList.toggle('hidden');
+            if (chevron) chevron.style.transform = isHidden ? 'rotate(180deg)' : '';
+        }
+
+        function formatLabel(code) {
+            return code.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
+        }
+
+        function formatTime(isoStr) {
+            if (!isoStr) return '';
+            try {
+                const d = new Date(isoStr);
+                return d.toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' });
+            } catch { return isoStr; }
+        }
+
+        function escapeHtml(str) {
+            const div = document.createElement('div');
+            div.textContent = str;
+            return div.innerHTML;
+        }
+    </script>
+
+</body>
+</html>
