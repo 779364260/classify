@@ -1,0 +1,192 @@
+【一级分类】Wafer_House
+分类标准：wafer house（晶圆厂/晶圆供应商侧，关注晶圆本身）
+核心特征：文献讨论的是尚未进入前道工艺流片之前的晶圆，或者晶圆本身的物理属性、生产、库存、供应、回收。
+典型内容（满足任意一条即可倾向 wafer house）：
+- 晶圆的制造过程：硅锭生长（Czochralski、float zone）、切片、研磨、抛光、清洗（进线前的清洗）、外延层生长、SOI制备
+- 晶圆的几何与物理特性：bow、warp、TTV、厚度、电阻率、氧含量、晶体缺陷（如位错、堆垛层错）、表面粗糙度
+- 晶圆的分类与处理：裸晶圆、测试晶圆、陪片、挡控片、回收晶圆（reclaimed wafer）、再生晶圆
+- 晶圆库存管理：wafer stock、inventory、supply chain、wafer house、晶圆仓储、采购规格
+- 晶圆供应商相关：供货商评估、晶圆认证、来料检验（仅针对裸晶圆本身，不涉及后续工艺）
+关键词：silicon wafer, bare wafer, prime wafer, test wafer, dummy wafer, ingot, boule, crystal growth, Czochralski, float zone, slicing, lapping, polishing, edge grinding, wafer cleaning (pre-fab), bow, warp, TTV, nanotopography, resistivity, oxygen precipitation, reclaimed wafer, recycled wafer, wafer stock, wafer inventory, wafer house, wafer supplier, incoming wafer quality, wafer specification
+
+【一级分类】Fab
+分类标准：fab（晶圆制造厂/前道工艺与集成）
+核心特征：文献讨论的是晶圆进入产线之后的制造过程、工艺步骤、集成方案、良率、缺陷（在工艺过程中产生）、器件结构形成。
+典型内容：
+- 具体工艺模块：光刻、刻蚀、沉积（PVD/CVD/ALD）、离子注入、扩散、快速热处理（RTP）、CMP、清洗（in-line）
+- 工艺集成：CMOS流程、FinFET、3D NAND、DRAM、逻辑器件、功率器件等的制造流程
+- 在线参数：临界尺寸（CD）、套刻精度（overlay）、膜厚、均匀性、缺陷扫描（in-line defect）
+- 良率与生产管理：yield improvement、defect reduction、process window、OEE、lot handling、run-to-run控制、故障检测
+- 器件性能与工艺的关系：如掺杂分布对阈值电压的影响、栅极氧化层质量等
+关键词：fabrication, fab, foundry, wafer fab, manufacturing line, production, lithography, etch, deposition (CVD, PVD, ALD), CMP, ion implant, RTP, gate, source/drain, spacer, silicide, contact, STI, CD, overlay, film thickness, defect inspection (in-line), yield, process window, OEE, run-to-run control, APC, CMOS, FinFET, nanosheet, 3D NAND, DRAM capacitor, particle contamination (in-process), wafer scratch (post-process)
+
+【二级分类】Wafer_House > Geometry
+定义：关注晶圆本身的形貌、平整度、边缘形状等几何参数。
+关键词：flatness, global flatness, local flatness, site flatness, bow, warp, warpage, SFQR, site front least squares range, ESFQR, edge site front least squares range, nanotopography, ZDD, zero degree deflect, ERO, edge roll-off, edge shape, edge profile, edge roll, bevel, notch
+
+【二级分类】Wafer_House > Surface_Defect
+定义：关注晶圆表面的各类缺陷（颗粒、划伤、凹陷、晶体缺陷露出等），包括正面和背面。
+关键词：surface defect, surface particle, scratch, pit, bump, backside defect, backside particle, backside contamination, LLS, light point defects, laser light scattering
+
+【二级分类】Wafer_House > Crystal
+定义：关注晶圆衬底材料的晶体完整性、外延层、氧析出、体微缺陷等。
+关键词：crystal, epitaxy, epi, oxygen precipitation, bulk micro defect, BMD, COP, crystal defect, slip, dislocation, 外延, 氧析出, 体缺陷
+
+【二级分类】Wafer_House > SOI
+定义：关注SOI晶圆的制造方法、注入剥离技术、键合减薄等。注意：此处的SOI是晶圆材料，非fab工艺流程。
+关键词：SOI, silicon on insulator, SIMOX, Smart Cut, layer transfer, buried oxide, BOX, 氢注入, 氦注入, 等离子氢, SOIM, SiCOI
+
+【二级分类】Wafer_House > Others
+定义：包含晶圆供应商名称、特殊设备（FOUP）、特定表征手段等不属于以上类别的Wafer House相关内容。
+关键词：Shin-Etsu, SUMCO, GlobalWafers, Siltronic, SK Siltron, Soitec, FOUP, wafer carrier, pod
+
+【二级分类】Fab > Bonding_and_Stacking
+定义：涉及晶圆/芯片的键合、三维集成、混合键合、晶圆堆叠、TSV（硅通孔）等，用于3D IC、异质集成等场景。
+关键词：wafer bonding, direct bonding, hybrid bonding, fusion bonding, anodic bonding, temporary bonding, debonding, stacking, wafer stacking, die stacking, 3D integration, 3D IC, TSV (through silicon via), via last, via middle, via first, DBI (direct bond interconnect), Cu-Cu bonding, layer transfer, collective die bonding
+
+【二级分类】Fab > CIS
+定义：CMOS图像传感器制造工艺、像素设计、背照式（BSI）、浅沟槽隔离、彩色滤光片集成等。
+关键词：CIS, CMOS image sensor, image sensor, pixel, photodiode, pinned photodiode, BSI (backside illumination), frontside illumination, backside thinning, microlens, color filter, AR coating, global shutter, rolling shutter
+
+【二级分类】Fab > DRAM
+定义：DRAM制造工艺，包括存储电容、沟槽电容、堆叠电容、字线/位线、刷新特性等。
+关键词：DRAM, dynamic random access memory, storage capacitor, trench capacitor, stacked capacitor, cylinder capacitor, word line, bit line, sense amplifier, row hammer, refresh, buried word line (BWL), recess channel transistor (RCT)
+
+【二级分类】Fab > IGBT
+定义：IGBT制造工艺，包括场截止（FS）、沟槽栅、背面注入、薄片加工等。
+关键词：IGBT, insulated gate bipolar transistor, field stop, punch through, soft punch through, non-punch through, trench gate, planar gate, carrier lifetime control, electron irradiation, 背面注入, 背面金属化, 薄晶圆处理
+
+【二级分类】Fab > Logic
+定义：数字逻辑芯片制造工艺，包括CMOS、FinFET、纳米片/纳米线、栅极环绕（GAA）等。覆盖CPU、GPU、FPGA等通用逻辑工艺。
+关键词：logic, CMOS, complementary metal oxide semiconductor, FinFET, nanosheet, nanowire, GAA (gate-all-around), gate stack, high-k metal gate (HKMG), replacement metal gate (RMG), channel, source/drain, spacer, contact, silicide, standard cell, SRAM, 3nm, 5nm, 7nm, 14nm, 28nm
+
+【二级分类】Fab > NAND
+定义：NAND Flash制造工艺，包括3D NAND的字线、串选择、三维堆叠、电荷陷阱层、SONOS等。
+关键词：NAND, 3D NAND, V-NAND, BiCS, floating gate, charge trap, word line, string select, ground select, channel hole, ONO (oxide-nitride-oxide), blocking oxide, tunnel oxide, deck, pipe connection, dummy word line
+
+【二级分类】Fab > PowerMOS
+定义：功率MOSFET，包括VDMOS、LDMOS、SGT（屏蔽栅沟槽）、Super Junction等。
+关键词：power MOSFET, VDMOS, LDMOS, vertical DMOS, lateral DMOS, trench MOSFET, shield gate trench (SGT), super junction, multi-epi, charge balance, specific on-resistance (Rsp), breakdown voltage, drift region, reduced surface field (RESURF)
+
+【二级分类】Fab > RF
+定义：射频芯片工艺，包括RF SOI、RF CMOS、无源器件、开关、LNA等。
+关键词：RF, radio frequency, millimeter wave, mmWave, RF SOI, RF CMOS, RF switch, LNA, PA, spiral inductor, varactor, MIM capacitor, high resistivity substrate, trap layer, substrate coupling, cut-off frequency (fT), maximum oscillation frequency (fmax)
+
+【二级分类】Fab > Silicon_Photonic
+定义：硅基光子器件制造，包括调制器、探测器、波导、光栅耦合器等。
+关键词：silicon photonic, Si photonics, integrated photonic, modulator, ring modulator, Mach-Zehnder, phase shifter, photodetector, Ge photodetector, waveguide, grating coupler, edge coupler, directional coupler
+
+【二级分类】Fab > SOI
+定义：基于SOI衬底的器件制造工艺（非晶圆材料）。例如SOI CMOS、SOI逻辑、高压SOI等。注意与Wafer_House > SOI区分：此处SOI是fab工艺流程。
+关键词：SOI, silicon-on-insulator (作为工艺平台), partially depleted (PD), fully depleted (FD) SOI, thin BOX, thick BOX, SOI CMOS, UTBB (ultra-thin body and buried oxide), latch-up free, radiation hardened
+
+【二级分类】Fab > GlobalFoundries
+定义：文献以格罗方德（GlobalFoundries）公司的特定工艺平台、技术制程、合作成果为主题。
+关键词：GlobalFoundries, GF, 格罗方德, 格芯, 22FDX, 12LP, 14LPP, 12LP+
+
+【二级分类】Fab > Others
+定义：不属于以上类别的Fab相关内容。若文献中可提取出其他公司标签，则单独以公司命名分类。
+
+【三级分类】Wafer_House > Geometry > Global_Flatness
+定义：全局平整度
+关键词：global flatness, total flatness, full wafer flatness, TIR (total indicated reading)
+
+【三级分类】Wafer_House > Geometry > Bow_Warp
+定义：弯曲和翘曲
+关键词：bow, warp, warpage, wafer bending, curvature
+
+【三级分类】Wafer_House > Geometry > SFQR
+定义：局部平整度（site flatness）
+关键词：SFQR, site flatness, site front least squares, FPD (flatness deviation)
+
+【三级分类】Wafer_House > Geometry > ESFQR
+定义：边缘局部平整度
+关键词：ESFQR, edge site flatness, edge SFQR
+
+【三级分类】Wafer_House > Geometry > Nanotopography
+定义：纳米形貌（短波长平整度）
+关键词：nanotopography, NT, high-frequency flatness, 纳米形貌
+
+【三级分类】Wafer_House > Geometry > ZDD_ERO
+定义：边缘滚降
+关键词：ZDD (zero degree deflect), ERO (edge roll-off), edge roll, edge drop
+
+【三级分类】Wafer_House > Geometry > Edge_Shape
+定义：边缘形状
+关键词：edge shape, edge profile, edge rounding, bevel, edge chip, notch shape
+
+【三级分类】Wafer_House > Surface_Defect > Backside_Defects
+定义：背面缺陷
+关键词：backside, rear side, 背面缺陷, back surface, backside scratch, backside particle, backside pit
+
+【三级分类】Wafer_House > Surface_Defect > LLS
+定义：光散射缺陷（正面/表面颗粒或COP）
+关键词：LLS, light point defect, haze, laser scattering, surface micro-roughness, COP (crystal originated particle)
+
+【三级分类】Wafer_House > Crystal > Epi
+定义：外延层
+关键词：epitaxial, epi wafer, epi layer, epitaxy, vapor phase epitaxy, 外延
+
+【三级分类】Wafer_House > Crystal > Oi
+定义：氧析出（oxygen precipitation）
+关键词：oxygen precipitation, Oi (oxygen induced), bulk oxygen, precipitate, oxygen donor
+
+【三级分类】Wafer_House > Crystal > BMD
+定义：体微缺陷（Bulk Micro Defect）
+关键词：BMD, bulk micro defect, bulk defect, oxygen precipitate defects, COPs in bulk
+
+【三级分类】Wafer_House > SOI > Hydrogen_Implant
+定义：氢离子注入剥离
+关键词：hydrogen implantation, H+ implant, hydrogen-induced exfoliation, 氢注入
+
+【三级分类】Wafer_House > SOI > Helium_Implant
+定义：氦离子注入剥离
+关键词：helium implantation, He+ implant, 氦注入
+
+【三级分类】Wafer_House > SOI > Hydrogen_Helium_Co_Implant
+定义：氢氦共注入
+关键词：hydrogen+helium co-implantation, H/He co-implant, 氢氦共注入
+
+【三级分类】Wafer_House > SOI > Plasma_Hydrogen
+定义：等离子体氢处理
+关键词：plasma hydrogen, hydrogen plasma treatment, plasma-assisted exfoliation, 等离子体氢
+
+【三级分类】Wafer_House > SOI > SOIM
+定义：金属上的SOI（Silicon on Insulator Metal）
+关键词：SOIM, silicon on insulator metal, silicon on metal
+
+【三级分类】Wafer_House > SOI > SiCOI
+定义：碳化硅上绝缘体（Silicon on Insulator on SiC）
+关键词：SiCOI, silicon on insulator on SiC, silicon carbide SOI
+
+【三级分类】Wafer_House > Others > Shin_Etsu
+定义：信越化学（晶圆供应商）
+关键词：Shin-Etsu, Shinetsu, SEH, 信越
+
+【三级分类】Wafer_House > Others > SUMCO
+定义：胜高（晶圆供应商）
+关键词：SUMCO, 胜高
+
+【三级分类】Wafer_House > Others > Global_Wafer
+定义：环球晶圆（晶圆供应商）
+关键词：GlobalWafers, Global wafer, GW, 环球晶圆
+
+【三级分类】Wafer_House > Others > Siltronic
+定义：世创电子（晶圆供应商）
+关键词：Siltronic, 世创
+
+【三级分类】Wafer_House > Others > SK_Siltron
+定义：SK 矽特隆（晶圆供应商）
+关键词：SK Siltron, SK矽特隆
+
+【三级分类】Wafer_House > Others > FOUP
+定义：前开式晶圆传送盒
+关键词：FOUP, front opening unified pod, wafer carrier, pod, 晶圆存储容器, 晶圆运输容器
+
+【三级分类】Wafer_House > Others > Soitec
+定义：索泰克公司（SOI晶圆供应商）
+关键词：Soitec, 索泰克
+
+【三级分类】Wafer_House > Others > N_Plus_Plus_Characterization
+定义：高掺杂浓度表征
+关键词：N++, heavy doping, highly doped, characterization of N++, arsenic doping, antimony doping, 高浓度n型掺杂

@@ -1,10 +1,14 @@
 # app/api/routes.py
 import asyncio
+import logging
 import os
 import shutil
 from datetime import datetime, timezone
+from functools import partial
 
 from fastapi import APIRouter, File, HTTPException, UploadFile
+
+logger = logging.getLogger(__name__)
 
 from app.agent.classifier import DocumentClassifier
 from app.config import get_settings
@@ -28,6 +32,8 @@ _classifier: DocumentClassifier | None = None
 def _get_vectorstore() -> RuleVectorStore:
     """获取全局向量库实例。"""
     global _vectorstore
+    # 确保读取最新配置（避免 lru_cache 缓存旧值）
+    get_settings.cache_clear()
     if _vectorstore is None:
         embeddings = create_embeddings()
         _vectorstore = RuleVectorStore(embeddings)
@@ -138,47 +144,57 @@ async def classify_batch(files: list[UploadFile] = File(...)):
 @router.post("/rules/upload")
 async def upload_rules(file: UploadFile = File(...)):
     """上传分类规则文件并重建向量索引。"""
-    if not file.filename.lower().endswith((".txt", ".md")):
-        raise HTTPException(
-            status_code=422, detail="规则文件仅支持 .txt 或 .md 格式"
-        )
-
-    content = await file.read()
     try:
-        text = content.decode("utf-8")
-    except UnicodeDecodeError:
-        raise HTTPException(
-            status_code=422, detail="规则文件编码错误，请使用 UTF-8 编码"
+        if not file.filename.lower().endswith((".txt", ".md")):
+            raise HTTPException(
+                status_code=422, detail="规则文件仅支持 .txt 或 .md 格式"
+            )
+
+        content = await file.read()
+        try:
+            text = content.decode("utf-8")
+        except UnicodeDecodeError:
+            raise HTTPException(
+                status_code=422, detail="规则文件编码错误，请使用 UTF-8 编码"
+            )
+
+        if not text.strip():
+            raise HTTPException(status_code=422, detail="规则文件内容为空")
+
+        # 保存规则文件
+        settings = get_settings()
+        os.makedirs(settings.rules_path, exist_ok=True)
+        save_path = os.path.join(settings.rules_path, file.filename)
+        with open(save_path, "w", encoding="utf-8") as f:
+            f.write(text)
+
+        # 切分并构建索引
+        chunks = split_rules_text(text)
+        if not chunks:
+            raise HTTPException(status_code=422, detail="规则文件切分后无有效内容")
+
+        vs = _get_vectorstore()
+        # build_from_texts 包含同步 Embedding 调用，放入线程池避免阻塞事件循环
+        loop = asyncio.get_event_loop()
+        await loop.run_in_executor(
+            None, partial(vs.build_from_texts, chunks, 1)
         )
+        await loop.run_in_executor(None, vs.save)
 
-    if not text.strip():
-        raise HTTPException(status_code=422, detail="规则文件内容为空")
+        # 重置分类器（下次调用时重建）
+        global _classifier
+        _classifier = None
 
-    # 保存规则文件
-    settings = get_settings()
-    os.makedirs(settings.rules_path, exist_ok=True)
-    save_path = os.path.join(settings.rules_path, file.filename)
-    with open(save_path, "w", encoding="utf-8") as f:
-        f.write(text)
-
-    # 切分并构建索引
-    chunks = split_rules_text(text)
-    if not chunks:
-        raise HTTPException(status_code=422, detail="规则文件切分后无有效内容")
-
-    vs = _get_vectorstore()
-    vs.build_from_texts(chunks, document_count=1)
-    vs.save()
-
-    # 重置分类器（下次调用时重建）
-    global _classifier
-    _classifier = None
-
-    return {
-        "message": "分类规则已上传并建立索引",
-        "chunk_count": len(chunks),
-        "filename": file.filename,
-    }
+        return {
+            "message": "分类规则已上传并建立索引",
+            "chunk_count": len(chunks),
+            "filename": file.filename,
+        }
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.exception("上传规则文件失败")
+        raise HTTPException(status_code=500, detail=f"上传规则文件失败: {str(e)}")
 
 
 @router.get("/rules/status", response_model=RulesStatus)

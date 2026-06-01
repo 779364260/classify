@@ -1,4 +1,9 @@
 # app/main.py
+import os
+
+# 解决 FAISS + PyTorch OpenMP 库冲突
+os.environ.setdefault("KMP_DUPLICATE_LIB_OK", "TRUE")
+
 from fastapi import FastAPI
 
 from app.api.routes import router

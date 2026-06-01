@@ -1,7 +1,7 @@
 # tests/test_api.py
 import pytest
 from fastapi.testclient import TestClient
-from unittest.mock import patch, MagicMock, AsyncMock
+from unittest.mock import patch, MagicMock
 
 from app.main import app
 import app.api.routes as routes_module
@@ -32,21 +32,36 @@ def test_health_check(client):
 
 def test_rules_status_no_rules(client):
     """未上传规则时状态应为未加载。"""
-    response = client.get("/rules/status")
-    assert response.status_code == 200
-    data = response.json()
-    assert data["loaded"] is False
+    # Mock create_embeddings 和 FAISS.load_local 避免加载磁盘索引
+    mock_vs = MagicMock()
+    mock_vs.is_loaded = False
+    mock_vs.chunk_count = 0
+    mock_vs.document_count = 0
+    mock_vs.last_updated = None
+
+    with patch("app.api.routes.create_embeddings") as mock_emb, \
+         patch("app.api.routes.RuleVectorStore", return_value=mock_vs):
+        routes_module._vectorstore = None
+        response = client.get("/rules/status")
+        assert response.status_code == 200
+        data = response.json()
+        assert data["loaded"] is False
 
 
 def test_classify_without_rules(client):
     """未上传规则时分类应返回 400。"""
-    # 模拟 PDF 提取成功，使请求到达 _get_classifier() 再返回 400
-    with patch("app.api.routes.extract_text_from_bytes", return_value="fake text"):
+    mock_vs = MagicMock()
+    mock_vs.is_loaded = False
+
+    with patch("app.api.routes.create_embeddings"), \
+         patch("app.api.routes.RuleVectorStore", return_value=mock_vs), \
+         patch("app.api.routes.extract_text_from_bytes", return_value="fake text"):
+        routes_module._vectorstore = None
         response = client.post(
             "/classify",
             files={"file": ("test.pdf", b"fake pdf content", "application/pdf")},
         )
-    assert response.status_code == 400
+        assert response.status_code == 400
 
 
 def test_classify_non_pdf(client):

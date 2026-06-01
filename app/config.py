@@ -13,6 +13,7 @@ class Settings(BaseSettings):
     # Embedding 配置
     openai_embedding_model: str = "text-embedding-3-small"
     openai_embedding_base_url: str | None = None
+    openai_embedding_api_key: str | None = None
 
     # RAG 配置
     chunk_size: int = 600

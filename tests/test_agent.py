@@ -36,8 +36,8 @@ def test_classifier_no_rules(mock_llm):
         DocumentClassifier(llm=mock_llm, vectorstore=vs)
 
 
-def test_parse_result_valid_json():
-    """应正确解析 JSON 格式的 Agent 输出。"""
+def test_parse_results_valid_json():
+    """应正确解析 JSON 格式的输出。"""
     mock_llm = MagicMock()
     mock_vs = MagicMock()
     mock_vs.is_loaded = True
@@ -46,17 +46,19 @@ def test_parse_result_valid_json():
     classifier._llm = mock_llm
     classifier._vectorstore = mock_vs
 
-    result = classifier._parse_result(
-        '{"category_code": "R319", "category_name": "医学信息技术", '
-        '"confidence": 0.85, "reasoning": "该文献研究AI在医学中的应用", '
+    results = classifier._parse_results(
+        '{"category_code": "Wafer_House/Geometry/Bow_Warp", '
+        '"category_name": "Bow_Warp", '
+        '"confidence": 0.85, "reasoning": "该文献研究晶圆翘曲", '
         '"rule_references": ["规则12"]}'
     )
-    assert result.category_code == "R319"
-    assert result.confidence == 0.85
-    assert result.low_confidence is False
+    assert len(results) == 1
+    assert results[0].category_code == "Wafer_House/Geometry/Bow_Warp"
+    assert results[0].confidence == 0.85
+    assert results[0].low_confidence is False
 
 
-def test_parse_result_low_confidence():
+def test_parse_results_low_confidence():
     """低置信度结果应被标记。"""
     mock_llm = MagicMock()
     mock_vs = MagicMock()
@@ -66,16 +68,18 @@ def test_parse_result_low_confidence():
     classifier._llm = mock_llm
     classifier._vectorstore = mock_vs
 
-    result = classifier._parse_result(
-        '{"category_code": "R319", "category_name": "医学信息技术", '
+    results = classifier._parse_results(
+        '{"category_code": "Fab/Logic", '
+        '"category_name": "Logic", '
         '"confidence": 0.2, "reasoning": "不确定", '
         '"rule_references": []}'
     )
-    assert result.low_confidence is True
+    assert len(results) == 1
+    assert results[0].low_confidence is True
 
 
-def test_parse_result_free_text():
-    """非 JSON 输出应返回低置信度结果。"""
+def test_parse_results_free_text():
+    """非 JSON 输出应返回空列表。"""
     mock_llm = MagicMock()
     mock_vs = MagicMock()
     mock_vs.is_loaded = True
@@ -84,9 +88,31 @@ def test_parse_result_free_text():
     classifier._llm = mock_llm
     classifier._vectorstore = mock_vs
 
-    result = classifier._parse_result("这应该是医学类文献")
-    assert result.category_code == "UNKNOWN"
-    assert result.low_confidence is True
+    results = classifier._parse_results("这应该是医学类文献")
+    assert len(results) == 0
+
+
+def test_parse_results_json_array():
+    """应正确解析 JSON 数组格式的输出。"""
+    mock_llm = MagicMock()
+    mock_vs = MagicMock()
+    mock_vs.is_loaded = True
+
+    classifier = DocumentClassifier.__new__(DocumentClassifier)
+    classifier._llm = mock_llm
+    classifier._vectorstore = mock_vs
+
+    results = classifier._parse_results(
+        '[{"category_code": "Wafer_House/Geometry/Bow_Warp", '
+        '"category_name": "Bow_Warp", "confidence": 0.9, '
+        '"reasoning": "研究晶圆翘曲", "rule_references": ["规则1"]},'
+        '{"category_code": "Fab/Logic", '
+        '"category_name": "Logic", "confidence": 0.8, '
+        '"reasoning": "涉及逻辑器件", "rule_references": ["规则2"]}]'
+    )
+    assert len(results) == 2
+    assert results[0].category_code == "Wafer_House/Geometry/Bow_Warp"
+    assert results[1].category_code == "Fab/Logic"
 
 
 # ──────────────────────────────────────────────
@@ -103,7 +129,7 @@ requires_api_key = pytest.mark.skipif(
 @requires_api_key
 @pytest.mark.asyncio
 async def test_classify_integration():
-    """集成测试：完整的 Agent 分类流程（需要真实 API Key）。"""
+    """集成测试：完整的分类流程（需要真实 API Key）。"""
     from langchain_openai import ChatOpenAI
     from app.config import get_settings
     from app.rag.embeddings import create_embeddings
