@@ -71,3 +71,129 @@ def test_doc_vectorstore_multiple_docs(mock_embeddings):
     assert len(store.document_list) == 2
     assert store.document_list[0].filename == "doc1.pdf"
     assert store.document_list[1].filename == "doc2.pdf"
+
+
+# ---------- DocumentChat tests ----------
+
+
+import pytest
+from unittest.mock import MagicMock, AsyncMock, patch
+from app.agent.doc_chat import DocumentChat
+from app.models.schemas import ChatMessage, ChatSource
+
+
+@pytest.fixture
+def mock_doc_store():
+    store = MagicMock()
+    store.is_loaded = True
+    store.retrieve.return_value = [
+        ChatSource(content="SOI wafer bonding process...", filename="soi.pdf", chunk_index=0),
+    ]
+    return store
+
+
+@pytest.fixture
+def mock_rule_store():
+    store = MagicMock()
+    store.is_loaded = True
+    store.retrieve.return_value = ["SOI键合工艺归入Fab/SOI类"]
+    return store
+
+
+@pytest.fixture
+def mock_llm():
+    llm = MagicMock()
+    llm.astream = AsyncMock()
+    return llm
+
+
+def test_doc_chat_init(mock_llm, mock_doc_store, mock_rule_store):
+    """DocumentChat 应成功初始化。"""
+    chat = DocumentChat(llm=mock_llm, doc_store=mock_doc_store, rule_store=mock_rule_store)
+    assert chat is not None
+
+
+@pytest.mark.asyncio
+async def test_doc_chat_calls_retrieve(mock_llm, mock_doc_store, mock_rule_store):
+    """chat() 应调用文献库和规则库的 retrieve。"""
+    async def fake_astream(*args, **kwargs):
+        chunk = MagicMock()
+        chunk.content = "这是回答"
+        yield chunk
+
+    mock_llm.astream = fake_astream
+
+    chat = DocumentChat(llm=mock_llm, doc_store=mock_doc_store, rule_store=mock_rule_store)
+    chunks = []
+    async for chunk in chat.chat("什么是SOI键合？", []):
+        chunks.append(chunk)
+
+    mock_doc_store.retrieve.assert_called_once()
+    mock_rule_store.retrieve.assert_called_once()
+
+
+@pytest.mark.asyncio
+async def test_doc_chat_streaming_output(mock_llm, mock_doc_store, mock_rule_store):
+    """chat() 应以 AsyncGenerator 流式返回文本。"""
+    async def fake_astream(*args, **kwargs):
+        for text in ["这是", "流式", "回答"]:
+            chunk = MagicMock()
+            chunk.content = text
+            yield chunk
+
+    mock_llm.astream = fake_astream
+
+    chat = DocumentChat(llm=mock_llm, doc_store=mock_doc_store, rule_store=mock_rule_store)
+    result_parts = []
+    async for part in chat.chat("你好", []):
+        result_parts.append(part)
+
+    assert "".join(result_parts) == "这是流式回答"
+
+
+@pytest.mark.asyncio
+async def test_doc_chat_with_history(mock_llm, mock_doc_store, mock_rule_store):
+    """chat() 应将对话历史拼入 prompt。"""
+    prompt_captured = {}
+
+    async def fake_astream(messages, **kwargs):
+        prompt_captured["messages"] = messages
+        chunk = MagicMock()
+        chunk.content = "回答"
+        yield chunk
+
+    mock_llm.astream = fake_astream
+
+    history = [
+        ChatMessage(role="user", content="之前的问题"),
+        ChatMessage(role="assistant", content="之前的回答"),
+    ]
+
+    chat = DocumentChat(llm=mock_llm, doc_store=mock_doc_store, rule_store=mock_rule_store)
+    async for _ in chat.chat("新问题", history):
+        pass
+
+    msgs = prompt_captured["messages"]
+    assert len(msgs) >= 3
+
+
+@pytest.mark.asyncio
+async def test_doc_chat_no_rule_store(mock_llm, mock_doc_store):
+    """规则库未加载时仍应正常工作（仅用文献库）。"""
+    mock_rule_store_no_rules = MagicMock()
+    mock_rule_store_no_rules.is_loaded = False
+
+    async def fake_astream(*args, **kwargs):
+        chunk = MagicMock()
+        chunk.content = "回答"
+        yield chunk
+
+    mock_llm.astream = fake_astream
+
+    chat = DocumentChat(llm=mock_llm, doc_store=mock_doc_store, rule_store=mock_rule_store_no_rules)
+    result = []
+    async for part in chat.chat("问题", []):
+        result.append(part)
+
+    assert "".join(result) == "回答"
+    mock_rule_store_no_rules.retrieve.assert_not_called()

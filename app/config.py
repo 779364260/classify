@@ -30,6 +30,9 @@ class Settings(BaseSettings):
     # 置信度阈值
     low_confidence_threshold: float = 0.3
 
+    # 对话历史最大轮数（1轮 = 1问1答）
+    chat_max_history_pairs: int = 10
+
     model_config = {"env_file": ".env", "env_file_encoding": "utf-8"}
 
 
