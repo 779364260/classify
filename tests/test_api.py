@@ -1,10 +1,11 @@
 # tests/test_api.py
 import pytest
 from fastapi.testclient import TestClient
-from unittest.mock import patch, MagicMock
+from unittest.mock import patch, MagicMock, AsyncMock
 
 from app.main import app
 import app.api.routes as routes_module
+from app.models.schemas import ClassificationResult
 
 
 @pytest.fixture(autouse=True)
@@ -80,3 +81,60 @@ def test_upload_rules_wrong_format(client):
         files={"file": ("rules.pdf", b"content", "application/pdf")},
     )
     assert response.status_code == 422
+
+
+def test_batch_exceeds_max_files(client):
+    """批量上传超过最大文件数应返回 422。"""
+    # Create 21 fake files (exceeds default batch_max_files=20)
+    files = [
+        ("files", (f"doc{i}.pdf", b"fake pdf content", "application/pdf"))
+        for i in range(21)
+    ]
+    with patch("app.api.routes.create_embeddings"), \
+         patch("app.api.routes.RuleVectorStore"):
+        routes_module._vectorstore = None
+        response = client.post("/classify/batch", files=files)
+        assert response.status_code == 422
+        assert "最多上传" in response.json()["detail"]
+
+
+def test_batch_sse_streaming(client):
+    """批量分类应返回 SSE 流式响应。"""
+    mock_result = ClassificationResult(
+        category_code="Wafer_House/Geometry/Bow_Warp",
+        category_name="Bow Warp",
+        confidence=0.9,
+        reasoning="Test reasoning",
+        rule_references=["Rule 1"],
+        low_confidence=False,
+    )
+    mock_vs = MagicMock()
+    mock_vs.is_loaded = True
+
+    with patch("app.api.routes.create_embeddings"), \
+         patch("app.api.routes.RuleVectorStore", return_value=mock_vs), \
+         patch("app.api.routes._get_classifier") as mock_get_cls, \
+         patch("app.api.routes.extract_text_from_bytes", return_value="fake text"), \
+         patch("app.api.routes._get_doc_store"), \
+         patch("starlette.datastructures.UploadFile.read", return_value=b"fake pdf content"):
+        mock_classifier = MagicMock()
+        mock_classifier.classify = AsyncMock(return_value=mock_result)
+        mock_get_cls.return_value = mock_classifier
+
+        routes_module._vectorstore = None
+        response = client.post(
+            "/classify/batch",
+            files=[
+                ("files", ("test1.pdf", b"fake pdf content", "application/pdf")),
+                ("files", ("test2.pdf", b"fake pdf content", "application/pdf")),
+            ],
+        )
+        assert response.status_code == 200
+        assert "text/event-stream" in response.headers.get("content-type", "")
+
+        # Parse SSE events from response text
+        text = response.text
+        assert "event: result" in text
+        assert "event: done" in text
+        assert "test1.pdf" in text
+        assert "test2.pdf" in text
