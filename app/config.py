@@ -27,6 +27,9 @@ class Settings(BaseSettings):
     # 批量分类并发限制
     batch_max_concurrency: int = 5
 
+    # 批量分类文件数上限
+    batch_max_files: int = 20
+
     # 置信度阈值
     low_confidence_threshold: float = 0.3
 
