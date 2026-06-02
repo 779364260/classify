@@ -197,3 +197,80 @@ async def test_doc_chat_no_rule_store(mock_llm, mock_doc_store):
 
     assert "".join(result) == "回答"
     mock_rule_store_no_rules.retrieve.assert_not_called()
+
+
+# ---------- Chat API endpoint tests ----------
+
+
+from fastapi.testclient import TestClient
+from app.main import app
+import app.api.routes as routes_module
+
+
+@pytest.fixture
+def chat_client():
+    """创建测试客户端，并在测试后清理聊天状态。"""
+    routes_module._doc_store = None
+    routes_module._doc_chat = None
+    yield TestClient(app)
+    routes_module._doc_store = None
+    routes_module._doc_chat = None
+
+
+def test_chat_documents_upload(chat_client):
+    """上传文献到对话上下文应返回 doc_id。"""
+    mock_vs = MagicMock()
+    mock_vs.is_loaded = False
+    mock_vs.chunk_count = 0
+    mock_vs.document_count = 0
+    mock_vs.last_updated = None
+
+    mock_doc_store = MagicMock()
+    mock_doc_store.add_document.return_value = "abc123"
+    mock_doc_store.document_list = []
+
+    with patch("app.api.routes.create_embeddings"), \
+         patch("app.api.routes.RuleVectorStore", return_value=mock_vs), \
+         patch("app.api.routes.DocumentVectorStore", return_value=mock_doc_store), \
+         patch("app.api.routes.extract_text_from_bytes", return_value="fake text"):
+        response = chat_client.post(
+            "/chat/documents",
+            files={"file": ("test.pdf", b"fake pdf", "application/pdf")},
+        )
+        assert response.status_code == 200
+        data = response.json()
+        assert "doc_id" in data
+        assert data["filename"] == "test.pdf"
+
+
+def test_chat_documents_list(chat_client):
+    """查看已加载文献列表。"""
+    mock_doc_store = MagicMock()
+    mock_doc_store.document_list = []
+
+    with patch("app.api.routes.DocumentVectorStore", return_value=mock_doc_store):
+        routes_module._doc_store = mock_doc_store
+        response = chat_client.get("/chat/documents")
+        assert response.status_code == 200
+        data = response.json()
+        assert "documents" in data
+
+
+def test_chat_clear(chat_client):
+    """清空对话上下文。"""
+    mock_doc_store = MagicMock()
+
+    with patch("app.api.routes.DocumentVectorStore", return_value=mock_doc_store):
+        routes_module._doc_store = mock_doc_store
+        response = chat_client.post("/chat/clear")
+        assert response.status_code == 200
+        mock_doc_store.clear.assert_called_once()
+
+
+def test_chat_documents_non_pdf(chat_client):
+    """上传非 PDF 文件应返回 422。"""
+    response = chat_client.post(
+        "/chat/documents",
+        files={"file": ("test.txt", b"text", "text/plain")},
+    )
+    assert response.status_code == 422

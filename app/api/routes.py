@@ -2,31 +2,52 @@
 import asyncio
 import logging
 import os
-import shutil
 from datetime import datetime, timezone
 from functools import partial
+from pathlib import PurePosixPath, PureWindowsPath
 
 from fastapi import APIRouter, File, HTTPException, UploadFile
+from fastapi.responses import StreamingResponse
 
 logger = logging.getLogger(__name__)
 
 from app.agent.classifier import DocumentClassifier
+from app.agent.doc_chat import DocumentChat
 from app.config import get_settings
 from app.models.schemas import (
     BatchClassificationResponse,
+    ChatRequest,
     ClassificationResult,
     RulesStatus,
 )
 from app.pdf.extractor import extract_text_from_bytes
+from app.rag.doc_vectorstore import DocumentVectorStore
 from app.rag.embeddings import create_embeddings
 from app.rag.splitter import split_rules_text
 from app.rag.vectorstore import RuleVectorStore
 
 router = APIRouter()
 
+# 上传文件大小上限（50 MB）
+MAX_UPLOAD_SIZE = 50 * 1024 * 1024
+
+
+def _safe_filename(filename: str) -> str:
+    """提取纯文件名，防止路径遍历攻击（如 ../../etc/passwd）。"""
+    # 同时处理 Windows 和 POSIX 风格的路径分隔符
+    name = PureWindowsPath(PurePosixPath(filename).name).name
+    if not name or name.startswith("."):
+        raise HTTPException(status_code=422, detail="文件名无效")
+    return name
+
+
 # 全局向量库实例（服务启动后由 lifespan 或首次上传初始化）
 _vectorstore: RuleVectorStore | None = None
 _classifier: DocumentClassifier | None = None
+
+# 全局文献对话状态
+_doc_store: DocumentVectorStore | None = None
+_doc_chat: DocumentChat | None = None
 
 
 def _get_vectorstore() -> RuleVectorStore:
@@ -65,6 +86,35 @@ def _get_classifier() -> DocumentClassifier:
     return _classifier
 
 
+def _get_doc_store() -> DocumentVectorStore:
+    """获取全局文献向量库实例。"""
+    global _doc_store
+    if _doc_store is None:
+        embeddings = create_embeddings()
+        _doc_store = DocumentVectorStore(embeddings)
+    return _doc_store
+
+
+def _get_doc_chat() -> DocumentChat:
+    """获取文献对话引擎实例。"""
+    global _doc_chat
+    vs = _get_vectorstore()
+    doc_store = _get_doc_store()
+
+    settings = get_settings()
+    from langchain_openai import ChatOpenAI
+
+    llm = ChatOpenAI(
+        model=settings.openai_model,
+        api_key=settings.openai_api_key,
+        base_url=settings.openai_base_url,
+        temperature=0.3,
+        streaming=True,
+    )
+    _doc_chat = DocumentChat(llm=llm, doc_store=doc_store, rule_store=vs)
+    return _doc_chat
+
+
 @router.post("/classify", response_model=ClassificationResult)
 async def classify_document(file: UploadFile = File(...)):
     """分类单篇文献。"""
@@ -73,6 +123,11 @@ async def classify_document(file: UploadFile = File(...)):
 
     # 提取文本
     pdf_bytes = await file.read()
+    if len(pdf_bytes) > MAX_UPLOAD_SIZE:
+        raise HTTPException(
+            status_code=413,
+            detail=f"文件大小超过限制（最大 {MAX_UPLOAD_SIZE // (1024*1024)} MB）",
+        )
     try:
         text = extract_text_from_bytes(pdf_bytes)
     except ValueError as e:
@@ -102,6 +157,15 @@ async def classify_batch(files: list[UploadFile] = File(...)):
                     low_confidence=True,
                 )
             pdf_bytes = await f.read()
+            if len(pdf_bytes) > MAX_UPLOAD_SIZE:
+                return ClassificationResult(
+                    category_code="ERROR",
+                    category_name="文件过大",
+                    confidence=0.0,
+                    reasoning=f"文件 {f.filename} 超过大小限制（最大 {MAX_UPLOAD_SIZE // (1024*1024)} MB）",
+                    rule_references=[],
+                    low_confidence=True,
+                )
             try:
                 text = extract_text_from_bytes(pdf_bytes)
             except ValueError as e:
@@ -151,6 +215,11 @@ async def upload_rules(file: UploadFile = File(...)):
             )
 
         content = await file.read()
+        if len(content) > MAX_UPLOAD_SIZE:
+            raise HTTPException(
+                status_code=413,
+                detail=f"文件大小超过限制（最大 {MAX_UPLOAD_SIZE // (1024*1024)} MB）",
+            )
         try:
             text = content.decode("utf-8")
         except UnicodeDecodeError:
@@ -161,10 +230,11 @@ async def upload_rules(file: UploadFile = File(...)):
         if not text.strip():
             raise HTTPException(status_code=422, detail="规则文件内容为空")
 
-        # 保存规则文件
+        # 保存规则文件（使用安全文件名防止路径遍历）
         settings = get_settings()
+        safe_name = _safe_filename(file.filename)
         os.makedirs(settings.rules_path, exist_ok=True)
-        save_path = os.path.join(settings.rules_path, file.filename)
+        save_path = os.path.join(settings.rules_path, safe_name)
         with open(save_path, "w", encoding="utf-8") as f:
             f.write(text)
 
@@ -194,7 +264,86 @@ async def upload_rules(file: UploadFile = File(...)):
         raise
     except Exception as e:
         logger.exception("上传规则文件失败")
-        raise HTTPException(status_code=500, detail=f"上传规则文件失败: {str(e)}")
+        raise HTTPException(status_code=500, detail="上传规则文件失败，请查看服务器日志")
+
+
+@router.post("/chat/documents")
+async def upload_chat_document(file: UploadFile = File(...)):
+    """上传 PDF 到文献对话上下文。"""
+    if not file.filename.lower().endswith(".pdf"):
+        raise HTTPException(status_code=422, detail="仅支持 PDF 文件")
+
+    pdf_bytes = await file.read()
+    if len(pdf_bytes) > MAX_UPLOAD_SIZE:
+        raise HTTPException(
+            status_code=413,
+            detail=f"文件大小超过限制（最大 {MAX_UPLOAD_SIZE // (1024*1024)} MB）",
+        )
+
+    try:
+        text = extract_text_from_bytes(pdf_bytes)
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e))
+
+    doc_store = _get_doc_store()
+
+    try:
+        loop = asyncio.get_running_loop()
+        doc_id = await loop.run_in_executor(
+            None, doc_store.add_document, text, _safe_filename(file.filename)
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e))
+    except Exception:
+        logger.exception("添加文献到对话上下文失败")
+        raise HTTPException(status_code=500, detail="添加文献失败，请查看服务器日志")
+
+    return {
+        "doc_id": doc_id,
+        "filename": file.filename,
+        "chunk_count": doc_store.document_list[-1].chunk_count if doc_store.document_list else 0,
+    }
+
+
+@router.get("/chat/documents")
+async def list_chat_documents():
+    """查看已加载的文献列表。"""
+    doc_store = _get_doc_store()
+    return {"documents": [d.model_dump() for d in doc_store.document_list]}
+
+
+@router.post("/chat")
+async def chat_with_documents(request: ChatRequest):
+    """与文献对话（SSE 流式响应）。"""
+    if not request.question.strip():
+        raise HTTPException(status_code=422, detail="问题不能为空")
+
+    doc_chat = _get_doc_chat()
+
+    async def event_stream():
+        async for chunk in doc_chat.chat(request.question, request.history):
+            yield f"data: {chunk}\n\n"
+        yield "data: [DONE]\n\n"
+
+    return StreamingResponse(
+        event_stream(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+        },
+    )
+
+
+@router.post("/chat/clear")
+async def clear_chat():
+    """清空文献对话上下文。"""
+    global _doc_chat
+    doc_store = _get_doc_store()
+    doc_store.clear()
+    _doc_chat = None
+    return {"message": "对话上下文已清空"}
 
 
 @router.get("/rules/status", response_model=RulesStatus)
