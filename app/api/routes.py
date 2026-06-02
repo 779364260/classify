@@ -164,6 +164,12 @@ async def classify_batch(files: list[UploadFile] = File(...)):
             detail=f"单次最多上传 {settings.batch_max_files} 个文件，当前 {len(files)} 个",
         )
 
+    # 检查分类规则是否已加载
+    try:
+        _get_classifier()
+    except HTTPException:
+        raise
+
     semaphore = asyncio.Semaphore(settings.batch_max_concurrency)
     total = len(files)
     succeeded = 0
@@ -231,12 +237,19 @@ async def classify_batch(files: list[UploadFile] = File(...)):
         await queue.put(None)  # sentinel to end the stream
 
     async def _sse_generator():
-        asyncio.create_task(_run_all())
-        while True:
-            item = await queue.get()
-            if item is None:
-                break
-            yield item
+        bg_task = asyncio.create_task(_run_all())
+        try:
+            while True:
+                item = await queue.get()
+                if item is None:
+                    break
+                yield item
+        finally:
+            bg_task.cancel()
+            try:
+                await bg_task
+            except asyncio.CancelledError:
+                pass
 
     return StreamingResponse(
         _sse_generator(),
