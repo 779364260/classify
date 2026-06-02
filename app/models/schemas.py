@@ -1,3 +1,5 @@
+from typing import Literal
+
 from pydantic import BaseModel, Field
 
 
@@ -35,3 +37,36 @@ class BatchClassificationResponse(BaseModel):
     results: list[ClassificationResult] = Field(
         description="各文献分类结果", default_factory=list
     )
+
+
+class ChatMessage(BaseModel):
+    """对话消息。"""
+
+    role: Literal["user", "assistant"] = Field(description="消息角色")
+    content: str = Field(description="消息内容")
+
+
+class ChatRequest(BaseModel):
+    """对话请求。"""
+
+    question: str = Field(description="用户提问")
+    history: list[ChatMessage] = Field(
+        description="对话历史", default_factory=list
+    )
+
+
+class ChatSource(BaseModel):
+    """检索到的文献片段来源。"""
+
+    content: str = Field(description="原文片段")
+    filename: str = Field(description="来源文献文件名")
+    chunk_index: int = Field(description="片段序号")
+
+
+class DocMeta(BaseModel):
+    """已加载文献的元信息。"""
+
+    doc_id: str = Field(description="文献唯一标识")
+    filename: str = Field(description="文件名")
+    chunk_count: int = Field(description="切分片段数")
+    added_at: str = Field(description="添加时间 ISO 格式")
