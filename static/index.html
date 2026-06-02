@@ -669,6 +669,7 @@
             for (const f of files) {
                 formData.append('files', f);
             }
+            markNextWaitingAsProcessing();
             classifyBatch(formData);
         }
 
@@ -706,12 +707,14 @@
                                 batchResults.push(evt);
                                 updateBatchProgress();
                                 chatDocListNeedsRefresh = true;
+                                markNextWaitingAsProcessing();
                             } else if (currentEvent === 'error') {
                                 const evt = JSON.parse(dataStr);
                                 updateBatchItem(evt.filename, 'error', null, evt.message);
                                 batchFailed++;
                                 batchCompleted++;
                                 updateBatchProgress();
+                                markNextWaitingAsProcessing();
                             } else if (currentEvent === 'done') {
                                 const evt = JSON.parse(dataStr);
                                 renderBatchSummary(evt.total, evt.succeeded, evt.failed);
@@ -795,6 +798,14 @@
                     </div>
                 </div>`;
             }
+            if (status === 'processing') {
+                return `<div id="${id}" class="border border-primary-200 rounded-lg p-3 bg-primary-50 fade-in">
+                    <div class="flex items-center gap-2 text-sm text-primary-600">
+                        <div class="spinner" style="width:16px;height:16px;border-width:2px;"></div>
+                        <span>正在分类：${escapeHtml(filename)}</span>
+                    </div>
+                </div>`;
+            }
             if (status === 'success') {
                 const conf = result.confidence;
                 const pct = Math.round(conf * 100);
@@ -834,6 +845,24 @@
                 </div>`;
             }
             return '';
+        }
+
+        function markNextWaitingAsProcessing() {
+            // Find the first waiting item and change it to processing
+            const listEl = document.getElementById('batch-results-list');
+            if (!listEl) return;
+            const waitingItems = listEl.querySelectorAll('[id^="batch-item-"]');
+            for (const item of waitingItems) {
+                if (item.querySelector('.text-gray-400')) {
+                    // This is a waiting item — get filename from span text
+                    const span = item.querySelector('.text-gray-400 span:last-child');
+                    if (span) {
+                        const filename = span.textContent;
+                        item.outerHTML = renderBatchItem('processing', filename);
+                        break;
+                    }
+                }
+            }
         }
 
         function updateBatchItem(filename, status, result, errorMsg) {
