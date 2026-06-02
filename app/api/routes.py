@@ -136,6 +136,19 @@ async def classify_document(file: UploadFile = File(...)):
     # 分类
     classifier = _get_classifier()
     result = await classifier.classify(text)
+
+    # 同时将文献加入对话向量库，这样切换到对话页无需重新上传
+    try:
+        doc_store = _get_doc_store()
+        loop = asyncio.get_running_loop()
+        await loop.run_in_executor(
+            None, doc_store.add_document, text, _safe_filename(file.filename)
+        )
+        global _doc_chat
+        _doc_chat = None  # 重置对话引擎以绑定新文献
+    except Exception:
+        logger.warning("分类后添加文献到对话库失败，不影响分类结果")
+
     return result
 
 
@@ -178,7 +191,21 @@ async def classify_batch(files: list[UploadFile] = File(...)):
                     low_confidence=True,
                 )
             classifier = _get_classifier()
-            return await classifier.classify(text)
+            result = await classifier.classify(text)
+
+            # 同时将文献加入对话向量库
+            try:
+                doc_store = _get_doc_store()
+                loop = asyncio.get_running_loop()
+                await loop.run_in_executor(
+                    None, doc_store.add_document, text, _safe_filename(f.filename)
+                )
+                global _doc_chat
+                _doc_chat = None
+            except Exception:
+                logger.warning("批量分类后添加文献到对话库失败")
+
+            return result
 
     results = await asyncio.gather(
         *[_classify_one(f) for f in files],

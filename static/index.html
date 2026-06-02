@@ -210,13 +210,19 @@
                             </div>
                         </div>
                     </div>
+
+                    <!-- Added to Chat Notice -->
+                    <div id="chat-added-notice" class="hidden bg-primary-50 border border-primary-200 rounded-xl p-4 fade-in">
+                        <div class="flex items-center gap-3">
+                            <svg class="w-5 h-5 text-primary-500 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 10h.01M12 10h.01M16 10h.01M9 16H5a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v8a2 2 0 01-2 2h-5l-5 5v-5z"/></svg>
+                            <div>
+                                <p class="text-sm font-medium text-primary-800">文献已加入对话库</p>
+                                <p class="text-xs text-primary-600 mt-1">切换到「文献对话」页即可针对此文献提问，无需重新上传。</p>
+                            </div>
+                        </div>
+                    </div>
                 </div>
             </div>
-
-        </div>
-        </div>
-
-        <!-- Tab: Chat -->
         <div id="tab-chat" class="hidden">
         <div class="grid grid-cols-1 lg:grid-cols-5 gap-6">
 
@@ -235,7 +241,7 @@
                              onclick="document.getElementById('chat-doc-input').click()">
                             <svg class="w-8 h-8 mx-auto text-gray-400 mb-2" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12"/></svg>
                             <p class="text-sm text-gray-600">点击或拖拽上传 PDF 文献</p>
-                            <p class="text-xs text-gray-400 mt-1">支持多篇文献，上传后即可提问</p>
+                            <p class="text-xs text-gray-400 mt-1">分类过的文献已自动加载，也可补充上传</p>
                         </div>
                         <input type="file" id="chat-doc-input" accept=".pdf" class="hidden" onchange="handleChatDocUpload(this)">
                         <div id="chat-doc-progress" class="hidden mt-3">
@@ -455,6 +461,7 @@
             document.getElementById('classification-progress').classList.remove('hidden');
             document.getElementById('classification-result').classList.add('hidden');
             document.getElementById('classification-error').classList.add('hidden');
+            document.getElementById('chat-added-notice').classList.add('hidden');
 
             const formData = new FormData();
             formData.append('file', file);
@@ -464,6 +471,8 @@
                 const data = await res.json();
                 if (!res.ok) throw new Error(data.detail || '分类失败');
                 renderResult(data);
+                // 分类成功后，文献已自动加入对话库，标记需要刷新
+                chatDocListNeedsRefresh = true;
             } catch (e) {
                 showError(e.message);
             } finally {
@@ -511,6 +520,9 @@
 
             // Low confidence warning
             document.getElementById('low-confidence-warning').classList.toggle('hidden', !data.low_confidence);
+
+            // Show "added to chat" notice
+            document.getElementById('chat-added-notice').classList.remove('hidden');
 
             // Reasoning
             document.getElementById('reasoning-body').textContent = data.reasoning || '无分类理由';
@@ -575,7 +587,11 @@
                 chatPanel.classList.remove('hidden');
                 btnChat.className = 'px-3 py-1.5 text-sm font-medium rounded-md bg-white text-primary-700 shadow-sm';
                 btnClassify.className = 'px-3 py-1.5 text-sm font-medium rounded-md text-gray-500 hover:text-gray-700';
-                fetchChatDocList();
+                // 切换到对话页时，如有新分类的文献或列表为空，自动刷新
+                if (chatDocListNeedsRefresh || chatDocList.length === 0) {
+                    fetchChatDocList();
+                    chatDocListNeedsRefresh = false;
+                }
                 fetchChatRulesStatus();
                 setupDragDrop('chat-doc-drop-zone', 'chat-doc-input', handleChatDocFile);
             }
@@ -583,6 +599,7 @@
 
         // ── Chat Document Management ──
         let chatDocList = [];
+        let chatDocListNeedsRefresh = false;
 
         async function handleChatDocUpload(input) {
             if (input.files[0]) handleChatDocFile(input.files[0]);
