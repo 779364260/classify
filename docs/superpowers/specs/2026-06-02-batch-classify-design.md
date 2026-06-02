@@ -9,7 +9,7 @@ Add batch upload and classification functionality to the existing Classify appli
 ## Requirements
 
 1. **Multi-file upload**: Users can select multiple PDF files via file picker (input multiple)
-2. **Folder upload**: Users can drag a folder into the upload zone, auto-filtering `.pdf` files (webkitdirectory)
+2. **Folder upload**: Users can drag a folder into the upload zone, auto-filtering `.pdf` files (`webkitdirectory` — Chrome/Edge; folder drag-drop via `webkitGetAsEntry()` for broader support)
 3. **Real-time progress**: Each file's classification result appears as soon as it completes
 4. **Error resilience**: Individual file failures are skipped; the batch continues
 5. **Integration**: Batch upload UI integrates into the existing "分类" (Classify) tab
@@ -49,7 +49,7 @@ data: {"total":5,"succeeded":4,"failed":1}
 
 - `StreamingResponse` with `text/event-stream` content type
 - Each file processed via `_classify_one()` (existing helper), wrapped in the semaphore
-- Uses `asyncio.Queue` to collect results as they complete, then yields them as SSE events from a background task
+- Uses `asyncio.Queue` as a bridge: a background task processes files and puts result/error events into the queue; the async generator reads from the queue and yields SSE events. This avoids blocking the SSE stream while waiting for LLM calls.
 - Auto-add to chat document store preserved (same as single-file behavior)
 - File validation: `.pdf` extension check, 50 MB size limit per file
 - Max files per request: 20 (enforced server-side with 422 error if exceeded)
@@ -62,7 +62,7 @@ data: {"total":5,"succeeded":4,"failed":1}
    - Enqueues result/error events as files complete
    - Yields SSE formatted strings
    - Sends `done` event at the end
-3. Remove the old `BatchClassificationResponse` return path
+3. Remove the old `BatchClassificationResponse` return path (note: this is a breaking API change for any existing consumers of the JSON batch endpoint)
 4. Add max file count validation (return 422 if > 20)
 
 ### Pydantic Model Changes (schemas.py)
@@ -81,7 +81,7 @@ The existing "分类" tab right panel gains a second upload zone below the singl
 1. **Single-file zone** (existing, blue dashed border): unchanged behavior
 2. **Batch upload zone** (new, purple dashed border, `#8b5cf6`): supports multi-file select and folder drag
 
-The two zones are **mutually exclusive** — using one disables the other until the current operation completes.
+The two zones are **mutually exclusive** — when one zone is actively processing (uploading/classifying), the other zone becomes disabled (opacity reduced, pointer-events none) until the operation completes or is cleared.
 
 ### Batch Upload Zone HTML
 
