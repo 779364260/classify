@@ -156,82 +156,97 @@ async def classify_document(file: UploadFile = File(...)):
 
 @router.post("/classify/batch")
 async def classify_batch(files: list[UploadFile] = File(...)):
-    """批量分类文献。"""
+    """批量分类文献（SSE 流式响应）。"""
     settings = get_settings()
+    if len(files) > settings.batch_max_files:
+        raise HTTPException(
+            status_code=422,
+            detail=f"单次最多上传 {settings.batch_max_files} 个文件，当前 {len(files)} 个",
+        )
+
     semaphore = asyncio.Semaphore(settings.batch_max_concurrency)
+    total = len(files)
+    succeeded = 0
+    failed = 0
+    queue: asyncio.Queue[str | None] = asyncio.Queue()
 
-    async def _classify_one(f: UploadFile) -> ClassificationResult:
+    async def _classify_one(f: UploadFile) -> None:
+        nonlocal succeeded, failed
         async with semaphore:
-            if not f.filename.lower().endswith(".pdf"):
-                return ClassificationResult(
-                    category_code="ERROR",
-                    category_name="非PDF文件",
-                    confidence=0.0,
-                    reasoning=f"文件 {f.filename} 不是 PDF 格式",
-                    rule_references=[],
-                    low_confidence=True,
-                )
-            pdf_bytes = await f.read()
-            if len(pdf_bytes) > MAX_UPLOAD_SIZE:
-                return ClassificationResult(
-                    category_code="ERROR",
-                    category_name="文件过大",
-                    confidence=0.0,
-                    reasoning=f"文件 {f.filename} 超过大小限制（最大 {MAX_UPLOAD_SIZE // (1024*1024)} MB）",
-                    rule_references=[],
-                    low_confidence=True,
-                )
+            filename = _safe_filename(f.filename)
             try:
-                text = extract_text_from_bytes(pdf_bytes)
-            except ValueError as e:
-                return ClassificationResult(
-                    category_code="ERROR",
-                    category_name="提取失败",
-                    confidence=0.0,
-                    reasoning=str(e),
-                    rule_references=[],
-                    low_confidence=True,
-                )
-            classifier = _get_classifier()
-            result = await classifier.classify(text)
+                if not f.filename.lower().endswith(".pdf"):
+                    evt = BatchErrorEvent(
+                        filename=filename, message=f"文件 {f.filename} 不是 PDF 格式"
+                    )
+                    await queue.put(f"event: error\ndata: {evt.model_dump_json()}\n\n")
+                    failed += 1
+                    return
+                pdf_bytes = await f.read()
+                if len(pdf_bytes) > MAX_UPLOAD_SIZE:
+                    evt = BatchErrorEvent(
+                        filename=filename,
+                        message=f"文件超过大小限制（最大 {MAX_UPLOAD_SIZE // (1024*1024)} MB）",
+                    )
+                    await queue.put(f"event: error\ndata: {evt.model_dump_json()}\n\n")
+                    failed += 1
+                    return
+                try:
+                    text = extract_text_from_bytes(pdf_bytes)
+                except ValueError as e:
+                    evt = BatchErrorEvent(filename=filename, message=str(e))
+                    await queue.put(f"event: error\ndata: {evt.model_dump_json()}\n\n")
+                    failed += 1
+                    return
 
-            # 同时将文献加入对话向量库
-            try:
-                doc_store = _get_doc_store()
-                loop = asyncio.get_running_loop()
-                await loop.run_in_executor(
-                    None, doc_store.add_document, text, _safe_filename(f.filename)
-                )
-                global _doc_chat
-                _doc_chat = None
-            except Exception:
-                logger.warning("批量分类后添加文献到对话库失败")
+                classifier = _get_classifier()
+                result = await classifier.classify(text)
 
-            return result
+                evt = BatchResultEvent(filename=filename, result=result)
+                await queue.put(f"event: result\ndata: {evt.model_dump_json()}\n\n")
+                succeeded += 1
 
-    results = await asyncio.gather(
-        *[_classify_one(f) for f in files],
-        return_exceptions=True,
+                # 同时将文献加入对话向量库
+                try:
+                    doc_store = _get_doc_store()
+                    loop = asyncio.get_running_loop()
+                    await loop.run_in_executor(
+                        None, doc_store.add_document, text, filename
+                    )
+                    global _doc_chat
+                    _doc_chat = None
+                except Exception:
+                    logger.warning("批量分类后添加文献到对话库失败")
+
+            except Exception as e:
+                evt = BatchErrorEvent(filename=filename, message=f"处理异常: {e}")
+                await queue.put(f"event: error\ndata: {evt.model_dump_json()}\n\n")
+                failed += 1
+
+    async def _run_all() -> None:
+        tasks = [asyncio.create_task(_classify_one(f)) for f in files]
+        await asyncio.gather(*tasks)
+        done_evt = BatchDoneEvent(total=total, succeeded=succeeded, failed=failed)
+        await queue.put(f"event: done\ndata: {done_evt.model_dump_json()}\n\n")
+        await queue.put(None)  # sentinel to end the stream
+
+    async def _sse_generator():
+        asyncio.create_task(_run_all())
+        while True:
+            item = await queue.get()
+            if item is None:
+                break
+            yield item
+
+    return StreamingResponse(
+        _sse_generator(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+        },
     )
-
-    # 处理异常
-    final_results = []
-    for r in results:
-        if isinstance(r, Exception):
-            final_results.append(
-                ClassificationResult(
-                    category_code="ERROR",
-                    category_name="处理异常",
-                    confidence=0.0,
-                    reasoning=str(r),
-                    rule_references=[],
-                    low_confidence=True,
-                )
-            )
-        else:
-            final_results.append(r)
-
-    return {"results": [r.model_dump() for r in final_results]}
 
 
 @router.post("/rules/upload")
