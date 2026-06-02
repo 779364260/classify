@@ -12,7 +12,8 @@
                     colors: {
                         primary: { 50: '#eff6ff', 100: '#dbeafe', 200: '#bfdbfe', 300: '#93c5fd', 400: '#60a5fa', 500: '#3b82f6', 600: '#2563eb', 700: '#1d4ed8', 800: '#1e40af', 900: '#1e3a8a' },
                         accent: { 50: '#f0fdf4', 100: '#dcfce7', 400: '#4ade80', 500: '#22c55e', 600: '#16a34a' },
-                        danger: { 50: '#fef2f2', 100: '#fee2e2', 400: '#f87171', 500: '#ef4444', 600: '#dc2626' }
+                        danger: { 50: '#fef2f2', 100: '#fee2e2', 400: '#f87171', 500: '#ef4444', 600: '#dc2626' },
+                        batch: { 50: '#faf5ff', 100: '#f3e8ff', 200: '#e9d5ff', 400: '#a78bfa', 500: '#8b5cf6', 600: '#7c3aed', 700: '#6d28d9' }
                     }
                 }
             }
@@ -26,6 +27,7 @@
         .spinner { border: 3px solid #e5e7eb; border-top-color: #3b82f6; border-radius: 50%; width: 24px; height: 24px; animation: spin 0.8s linear infinite; }
         @keyframes spin { to { transform: rotate(360deg); } }
         .drag-active { border-color: #3b82f6 !important; background-color: #eff6ff !important; }
+        .drag-active-batch { border-color: #8b5cf6 !important; background-color: #faf5ff !important; }
         .confidence-bar { transition: width 0.6s ease-out; }
         .breadcrumb-item::after { content: '›'; margin: 0 6px; color: #9ca3af; }
         .breadcrumb-item:last-child::after { content: ''; }
@@ -136,6 +138,60 @@
                             </div>
                         </div>
                         <input type="file" id="pdf-input" accept=".pdf" class="hidden" onchange="handlePdfUpload(this)">
+                    </div>
+                </div>
+
+                <!-- Batch Upload Card -->
+                <div id="batch-upload-card" class="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden">
+                    <div class="px-5 py-4 border-b border-gray-100">
+                        <h2 class="text-sm font-semibold text-gray-900 flex items-center gap-2">
+                            <svg class="w-4 h-4 text-batch-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10"/></svg>
+                            批量分类
+                        </h2>
+                    </div>
+                    <div class="p-5">
+                        <div id="batch-drop-zone" class="border-2 border-dashed border-batch-400 rounded-lg p-6 text-center cursor-pointer hover:border-batch-500 hover:bg-batch-50/50 transition-all bg-batch-50/20">
+                            <svg class="w-8 h-8 mx-auto text-batch-400 mb-2" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z"/></svg>
+                            <p class="text-sm text-batch-600 font-medium">选择多个 PDF 文件 或 拖入文件夹</p>
+                            <div class="flex justify-center gap-2 mt-3">
+                                <button onclick="document.getElementById('batch-file-input').click(); event.stopPropagation();" class="px-3 py-1.5 text-xs font-medium text-batch-700 bg-batch-100 border border-batch-200 rounded-lg hover:bg-batch-200 transition-colors">
+                                    选择文件
+                                </button>
+                                <button onclick="document.getElementById('batch-folder-input').click(); event.stopPropagation();" class="px-3 py-1.5 text-xs font-medium text-batch-700 bg-batch-100 border border-batch-200 rounded-lg hover:bg-batch-200 transition-colors">
+                                    选择文件夹
+                                </button>
+                            </div>
+                            <p class="text-xs text-batch-400 mt-2">支持 .pdf，单次最多 20 个文件</p>
+                            <div id="batch-warn-no-rules" class="hidden mt-3 text-xs text-amber-600 bg-amber-50 rounded-md px-3 py-2">
+                                ⚠ 请先上传分类规则文件
+                            </div>
+                        </div>
+                        <input type="file" id="batch-file-input" multiple accept=".pdf" class="hidden" onchange="handleBatchFileSelect(this)">
+                        <input type="file" id="batch-folder-input" webkitdirectory class="hidden" onchange="handleBatchFolderSelect(this)">
+                    </div>
+                </div>
+
+                <!-- Batch Progress & Results -->
+                <div id="batch-results" class="hidden fade-in space-y-3">
+                    <!-- Progress Bar -->
+                    <div class="bg-white rounded-xl border border-gray-200 shadow-sm p-5">
+                        <div class="flex justify-between text-sm mb-2">
+                            <span class="font-semibold text-gray-900">批量分类进度</span>
+                            <span id="batch-progress-text" class="text-gray-500">0 / 0 已完成</span>
+                        </div>
+                        <div class="w-full bg-gray-200 rounded-full h-2">
+                            <div id="batch-progress-bar" class="h-2 rounded-full bg-gradient-to-r from-primary-500 to-batch-500 transition-all duration-300" style="width: 0%"></div>
+                        </div>
+                    </div>
+
+                    <!-- Results List -->
+                    <div id="batch-results-list" class="space-y-2">
+                        <!-- Items will be inserted here dynamically -->
+                    </div>
+
+                    <!-- Summary Footer -->
+                    <div id="batch-summary" class="hidden bg-primary-50 border border-primary-200 rounded-xl p-4 text-center">
+                        <p id="batch-summary-text" class="text-sm font-medium text-primary-800"></p>
                     </div>
                 </div>
 
@@ -330,6 +386,8 @@
             fetchRulesStatus();
             setupDragDrop('rules-drop-zone', 'rules-input', handleRulesFile);
             setupDragDrop('pdf-drop-zone', 'pdf-input', handlePdfFile);
+            setupBatchDragDrop();
+            updateBatchZone();
         });
 
         // ── Drag & Drop ──
@@ -345,6 +403,77 @@
                 const file = e.dataTransfer.files[0];
                 if (file) handler(file);
             });
+        }
+
+        // ── Batch Drag & Drop ──
+        function setupBatchDragDrop() {
+            const zone = document.getElementById('batch-drop-zone');
+            if (!zone) return;
+            ['dragenter', 'dragover'].forEach(evt => {
+                zone.addEventListener(evt, e => { e.preventDefault(); zone.classList.add('drag-active-batch'); });
+            });
+            ['dragleave', 'drop'].forEach(evt => {
+                zone.addEventListener(evt, e => { e.preventDefault(); zone.classList.remove('drag-active-batch'); });
+            });
+            zone.addEventListener('drop', async e => {
+                const items = e.dataTransfer.items;
+                if (items) {
+                    const entries = [];
+                    for (let i = 0; i < items.length; i++) {
+                        const entry = items[i].webkitGetAsEntry && items[i].webkitGetAsEntry();
+                        if (entry) entries.push(entry);
+                    }
+                    if (entries.length > 0) {
+                        const files = await collectFilesFromEntries(entries);
+                        handleBatchFiles(files);
+                        return;
+                    }
+                }
+                const pdfFiles = Array.from(e.dataTransfer.files).filter(f => f.name.toLowerCase().endsWith('.pdf'));
+                if (pdfFiles.length > 0) handleBatchFiles(pdfFiles);
+            });
+        }
+
+        async function collectFilesFromEntries(entries) {
+            const files = [];
+            async function processEntry(entry) {
+                if (entry.isFile) {
+                    const file = await new Promise(resolve => entry.file(resolve));
+                    if (file.name.toLowerCase().endsWith('.pdf')) files.push(file);
+                } else if (entry.isDirectory) {
+                    const reader = entry.createReader();
+                    const subEntries = await new Promise(resolve => {
+                        const results = [];
+                        function readBatch() {
+                            reader.readEntries(batch => {
+                                if (batch.length === 0) { resolve(results); return; }
+                                results.push(...batch);
+                                readBatch();
+                            });
+                        }
+                        readBatch();
+                    });
+                    for (const sub of subEntries) await processEntry(sub);
+                }
+            }
+            for (const entry of entries) await processEntry(entry);
+            return files;
+        }
+
+        function handleBatchFileSelect(input) {
+            const pdfFiles = Array.from(input.files).filter(f => f.name.toLowerCase().endsWith('.pdf'));
+            const nonPdfCount = input.files.length - pdfFiles.length;
+            if (nonPdfCount > 0) showBatchNotice(`已忽略 ${nonPdfCount} 个非 PDF 文件`);
+            if (pdfFiles.length > 0) handleBatchFiles(pdfFiles);
+            input.value = '';
+        }
+
+        function handleBatchFolderSelect(input) {
+            const pdfFiles = Array.from(input.files).filter(f => f.name.toLowerCase().endsWith('.pdf'));
+            const nonPdfCount = input.files.length - pdfFiles.length;
+            if (nonPdfCount > 0) showBatchNotice(`已忽略 ${nonPdfCount} 个非 PDF 文件`);
+            if (pdfFiles.length > 0) handleBatchFiles(pdfFiles);
+            input.value = '';
         }
 
         // ── API: Rules Status ──
@@ -402,6 +531,7 @@
 
         function updatePdfZone() {
             document.getElementById('pdf-warn-no-rules').classList.toggle('hidden', rulesLoaded);
+            updateBatchZone();
         }
 
         // ── API: Upload Rules ──
@@ -461,6 +591,9 @@
                 return;
             }
 
+            const batchZone = document.getElementById('batch-drop-zone');
+            if (batchZone) { batchZone.style.opacity = '0.5'; batchZone.style.pointerEvents = 'none'; }
+
             // Show progress, hide previous result
             document.getElementById('classification-progress').classList.remove('hidden');
             document.getElementById('classification-result').classList.add('hidden');
@@ -482,6 +615,8 @@
             } finally {
                 document.getElementById('classification-progress').classList.add('hidden');
                 document.getElementById('pdf-input').value = '';
+                const batchZone = document.getElementById('batch-drop-zone');
+                if (batchZone) { batchZone.style.opacity = '1'; batchZone.style.pointerEvents = 'auto'; }
             }
         }
 
@@ -489,6 +624,109 @@
             document.getElementById('classification-error').classList.remove('hidden');
             document.getElementById('classification-progress').classList.add('hidden');
             document.getElementById('error-message').textContent = msg;
+        }
+
+        function handleBatchFiles(files) {
+            if (batchProcessing) return;
+            if (!rulesLoaded) {
+                showBatchNotice('请先上传分类规则文件');
+                return;
+            }
+            if (files.length > 20) {
+                showBatchNotice('单次最多上传 20 个文件');
+                return;
+            }
+
+            // Disable single-file zone during batch
+            const pdfZone = document.getElementById('pdf-drop-zone');
+            if (pdfZone) { pdfZone.style.opacity = '0.5'; pdfZone.style.pointerEvents = 'none'; }
+
+            batchProcessing = true;
+            batchResults = [];
+            batchTotal = files.length;
+            batchCompleted = 0;
+            batchSucceeded = 0;
+            batchFailed = 0;
+
+            // Hide single-file result areas
+            document.getElementById('classification-progress').classList.add('hidden');
+            document.getElementById('classification-result').classList.add('hidden');
+            document.getElementById('classification-error').classList.add('hidden');
+
+            // Show batch results
+            document.getElementById('batch-results').classList.remove('hidden');
+            document.getElementById('batch-results-list').innerHTML = '';
+            document.getElementById('batch-summary').classList.add('hidden');
+            updateBatchProgress();
+
+            // Add waiting items
+            const listEl = document.getElementById('batch-results-list');
+            for (const f of files) {
+                listEl.insertAdjacentHTML('beforeend', renderBatchItem('waiting', f.name));
+            }
+
+            const formData = new FormData();
+            for (const f of files) {
+                formData.append('files', f);
+            }
+            classifyBatch(formData);
+        }
+
+        async function classifyBatch(formData) {
+            try {
+                const res = await fetch(`${API_BASE}/classify/batch`, { method: 'POST', body: formData });
+                if (!res.ok) {
+                    const data = await res.json();
+                    throw new Error(data.detail || '批量分类失败');
+                }
+
+                const reader = res.body.getReader();
+                const decoder = new TextDecoder();
+                let buffer = '';
+                let currentEvent = '';
+
+                while (true) {
+                    const { done, value } = await reader.read();
+                    if (done) break;
+
+                    buffer += decoder.decode(value, { stream: true });
+                    const lines = buffer.split('\n');
+                    buffer = lines.pop() || '';
+
+                    for (const line of lines) {
+                        if (line.startsWith('event: ')) {
+                            currentEvent = line.slice(7).trim();
+                        } else if (line.startsWith('data: ')) {
+                            const dataStr = line.slice(6);
+                            if (currentEvent === 'result') {
+                                const evt = JSON.parse(dataStr);
+                                updateBatchItem(evt.filename, 'success', evt.result);
+                                batchSucceeded++;
+                                batchCompleted++;
+                                batchResults.push(evt);
+                                updateBatchProgress();
+                                chatDocListNeedsRefresh = true;
+                            } else if (currentEvent === 'error') {
+                                const evt = JSON.parse(dataStr);
+                                updateBatchItem(evt.filename, 'error', null, evt.message);
+                                batchFailed++;
+                                batchCompleted++;
+                                updateBatchProgress();
+                            } else if (currentEvent === 'done') {
+                                const evt = JSON.parse(dataStr);
+                                renderBatchSummary(evt.total, evt.succeeded, evt.failed);
+                            }
+                            currentEvent = '';
+                        }
+                    }
+                }
+            } catch (e) {
+                showBatchNotice(`批量分类失败: ${e.message}`);
+            } finally {
+                batchProcessing = false;
+                const pdfZone = document.getElementById('pdf-drop-zone');
+                if (pdfZone) { pdfZone.style.opacity = '1'; pdfZone.style.pointerEvents = 'auto'; }
+            }
         }
 
         function renderResult(data) {
@@ -548,6 +786,99 @@
         }
 
         // ── UI Helpers ──
+        function renderBatchItem(status, filename, result, errorMsg) {
+            const id = 'batch-item-' + filename.replace(/[^a-zA-Z0-9]/g, '_');
+            if (status === 'waiting') {
+                return `<div id="${id}" class="border border-gray-200 rounded-lg p-3 bg-gray-50 fade-in">
+                    <div class="flex items-center gap-2 text-sm text-gray-400">
+                        <span>⏳</span><span>${escapeHtml(filename)}</span>
+                    </div>
+                </div>`;
+            }
+            if (status === 'success') {
+                const conf = result.confidence;
+                const pct = Math.round(conf * 100);
+                const parts = result.category_code.split('/');
+                const path = parts.map(p => formatLabel(p)).join(' → ');
+                let badgeClass, badgeText;
+                if (conf >= 0.7) { badgeClass = 'bg-accent-50 text-accent-700 border border-accent-200'; badgeText = '✓ 高置信度'; }
+                else if (conf >= 0.3) { badgeClass = 'bg-amber-50 text-amber-700 border border-amber-200'; badgeText = '⚠ 中置信度'; }
+                else { badgeClass = 'bg-danger-50 text-danger-700 border border-danger-200'; badgeText = '⚠ 低置信度'; }
+                const borderClass = conf >= 0.7 ? 'border-accent-200 bg-accent-50' : conf >= 0.3 ? 'border-amber-200 bg-amber-50' : 'border-danger-200 bg-danger-50';
+
+                return `<div id="${id}" class="border ${borderClass} rounded-lg p-3 fade-in">
+                    <div class="flex justify-between items-center">
+                        <span class="text-sm font-semibold text-gray-900">📄 ${escapeHtml(filename)}</span>
+                        <span class="text-xs font-medium px-2 py-0.5 rounded-full ${badgeClass}">${badgeText}</span>
+                    </div>
+                    <div class="text-sm text-gray-600 mt-1">📂 ${path}</div>
+                    <div class="text-xs text-gray-400 mt-0.5">置信度 ${pct}%</div>
+                    <div class="mt-2">
+                        <button onclick="toggleBatchDetail('${id}')" class="text-xs text-primary-500 hover:text-primary-700">查看详情 ▾</button>
+                        <div id="${id}-detail" class="hidden mt-2 space-y-2">
+                            <div class="text-xs text-gray-600 whitespace-pre-wrap bg-white rounded p-2 border border-gray-100">${escapeHtml(result.reasoning || '无分类理由')}</div>
+                            ${result.rule_references && result.rule_references.length > 0 ? result.rule_references.map((ref, i) =>
+                                `<div class="text-xs bg-white rounded p-2 border border-gray-100"><span class="text-primary-500 font-medium">规则 ${i+1}</span><p class="mt-1 whitespace-pre-wrap text-gray-600">${escapeHtml(ref)}</p></div>`
+                            ).join('') : ''}
+                        </div>
+                    </div>
+                </div>`;
+            }
+            if (status === 'error') {
+                return `<div id="${id}" class="border border-danger-200 rounded-lg p-3 bg-danger-50 fade-in">
+                    <div class="flex justify-between items-center">
+                        <span class="text-sm font-semibold text-gray-900">📄 ${escapeHtml(filename)}</span>
+                        <span class="text-xs font-medium px-2 py-0.5 rounded-full bg-danger-50 text-danger-700 border border-danger-200">✗ 失败</span>
+                    </div>
+                    <div class="text-sm text-danger-600 mt-1">${escapeHtml(errorMsg || '未知错误')}</div>
+                </div>`;
+            }
+            return '';
+        }
+
+        function updateBatchItem(filename, status, result, errorMsg) {
+            const id = 'batch-item-' + filename.replace(/[^a-zA-Z0-9]/g, '_');
+            const el = document.getElementById(id);
+            if (el) {
+                el.outerHTML = renderBatchItem(status, filename, result, errorMsg);
+            }
+        }
+
+        function updateBatchProgress() {
+            document.getElementById('batch-progress-text').textContent = `${batchCompleted} / ${batchTotal} 已完成`;
+            const pct = batchTotal > 0 ? Math.round((batchCompleted / batchTotal) * 100) : 0;
+            document.getElementById('batch-progress-bar').style.width = `${pct}%`;
+        }
+
+        function renderBatchSummary(total, succeeded, failed) {
+            const el = document.getElementById('batch-summary');
+            el.classList.remove('hidden');
+            let avgConf = '';
+            if (batchSucceeded > 0) {
+                const sum = batchResults.reduce((acc, r) => acc + (r.result ? r.result.confidence : 0), 0);
+                avgConf = ` | 平均置信度 ${(sum / batchSucceeded * 100).toFixed(0)}%`;
+            }
+            document.getElementById('batch-summary-text').textContent = `📊 全部完成：${succeeded} 成功 / ${failed} 失败${avgConf}`;
+        }
+
+        function toggleBatchDetail(itemId) {
+            const detail = document.getElementById(itemId + '-detail');
+            if (detail) detail.classList.toggle('hidden');
+        }
+
+        function updateBatchZone() {
+            const warnEl = document.getElementById('batch-warn-no-rules');
+            if (warnEl) warnEl.classList.toggle('hidden', rulesLoaded);
+        }
+
+        function showBatchNotice(msg) {
+            const notice = document.createElement('div');
+            notice.className = 'fixed top-4 right-4 bg-amber-50 border border-amber-200 text-amber-700 text-sm px-4 py-2 rounded-lg shadow-lg fade-in z-50';
+            notice.textContent = msg;
+            document.body.appendChild(notice);
+            setTimeout(() => notice.remove(), 3000);
+        }
+
         function toggleSection(bodyId) {
             const body = document.getElementById(bodyId);
             const chevron = document.getElementById(bodyId.replace('body', 'chevron'));
@@ -604,6 +935,14 @@
         // ── Chat Document Management ──
         let chatDocList = [];
         let chatDocListNeedsRefresh = false;
+
+        // ── Batch Classification ──
+        let batchProcessing = false;
+        let batchResults = [];
+        let batchTotal = 0;
+        let batchCompleted = 0;
+        let batchSucceeded = 0;
+        let batchFailed = 0;
 
         async function handleChatDocUpload(input) {
             if (input.files[0]) handleChatDocFile(input.files[0]);
