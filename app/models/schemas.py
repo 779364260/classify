@@ -31,12 +31,26 @@ class RulesStatus(BaseModel):
     )
 
 
-class BatchClassificationResponse(BaseModel):
-    """批量分类结果。"""
+class BatchResultEvent(BaseModel):
+    """批量分类——单文件完成事件。"""
 
-    results: list[ClassificationResult] = Field(
-        description="各文献分类结果", default_factory=list
-    )
+    filename: str = Field(description="文件名")
+    result: ClassificationResult = Field(description="分类结果")
+
+
+class BatchErrorEvent(BaseModel):
+    """批量分类——单文件失败事件。"""
+
+    filename: str = Field(description="文件名")
+    message: str = Field(description="错误信息")
+
+
+class BatchDoneEvent(BaseModel):
+    """批量分类——全部完成事件。"""
+
+    total: int = Field(description="总文件数")
+    succeeded: int = Field(description="成功数")
+    failed: int = Field(description="失败数")
 
 
 class ChatMessage(BaseModel):

@@ -15,7 +15,9 @@ from app.agent.classifier import DocumentClassifier
 from app.agent.doc_chat import DocumentChat
 from app.config import get_settings
 from app.models.schemas import (
-    BatchClassificationResponse,
+    BatchDoneEvent,
+    BatchErrorEvent,
+    BatchResultEvent,
     ChatRequest,
     ClassificationResult,
     RulesStatus,
@@ -152,7 +154,7 @@ async def classify_document(file: UploadFile = File(...)):
     return result
 
 
-@router.post("/classify/batch", response_model=BatchClassificationResponse)
+@router.post("/classify/batch")
 async def classify_batch(files: list[UploadFile] = File(...)):
     """批量分类文献。"""
     settings = get_settings()
@@ -229,7 +231,7 @@ async def classify_batch(files: list[UploadFile] = File(...)):
         else:
             final_results.append(r)
 
-    return BatchClassificationResponse(results=final_results)
+    return {"results": [r.model_dump() for r in final_results]}
 
 
 @router.post("/rules/upload")
