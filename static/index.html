@@ -29,6 +29,13 @@
         .confidence-bar { transition: width 0.6s ease-out; }
         .breadcrumb-item::after { content: '›'; margin: 0 6px; color: #9ca3af; }
         .breadcrumb-item:last-child::after { content: ''; }
+        .chat-bubble-user { background: #eff6ff; border-radius: 12px 12px 4px 12px; }
+        .chat-bubble-ai { background: #f9fafb; border: 1px solid #e5e7eb; border-radius: 12px 12px 12px 4px; }
+        .chat-bubble-user p, .chat-bubble-ai p { margin: 0.4em 0; }
+        .chat-bubble-user p:first-child, .chat-bubble-ai p:first-child { margin-top: 0; }
+        .chat-bubble-user p:last-child, .chat-bubble-ai p:last-child { margin-bottom: 0; }
+        .typing-cursor::after { content: '▊'; animation: blink 1s step-end infinite; }
+        @keyframes blink { 0%, 100% { opacity: 1; } 50% { opacity: 0; } }
     </style>
 </head>
 <body class="bg-gray-50 min-h-screen">
@@ -45,15 +52,23 @@
                     <p class="text-xs text-gray-500">基于 RAG + LLM 的智能文献分类系统</p>
                 </div>
             </div>
-            <div id="status-badge" class="flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-medium bg-gray-100 text-gray-600">
-                <span class="w-2 h-2 rounded-full bg-gray-400"></span>
-                <span id="status-text">检测中...</span>
+            <div class="flex items-center gap-4">
+                <nav class="flex bg-gray-100 rounded-lg p-1">
+                    <button onclick="switchTab('classify')" id="tab-btn-classify" class="px-3 py-1.5 text-sm font-medium rounded-md bg-white text-primary-700 shadow-sm">分类</button>
+                    <button onclick="switchTab('chat')" id="tab-btn-chat" class="px-3 py-1.5 text-sm font-medium rounded-md text-gray-500 hover:text-gray-700">文献对话</button>
+                </nav>
+                <div id="status-badge" class="flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-medium bg-gray-100 text-gray-600">
+                    <span class="w-2 h-2 rounded-full bg-gray-400"></span>
+                    <span id="status-text">检测中...</span>
+                </div>
             </div>
         </div>
     </header>
 
     <!-- Main Content -->
     <main class="max-w-7xl mx-auto px-4 sm:px-6 py-6">
+        <!-- Tab: Classify -->
+        <div id="tab-classify">
         <div class="grid grid-cols-1 lg:grid-cols-5 gap-6">
 
             <!-- Left Panel: Rules Management -->
@@ -198,6 +213,101 @@
                 </div>
             </div>
 
+        </div>
+        </div>
+
+        <!-- Tab: Chat -->
+        <div id="tab-chat" class="hidden">
+        <div class="grid grid-cols-1 lg:grid-cols-5 gap-6">
+
+            <!-- Left: Document Management -->
+            <div class="lg:col-span-2 space-y-5">
+                <!-- Upload Document Card -->
+                <div class="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden">
+                    <div class="px-5 py-4 border-b border-gray-100">
+                        <h2 class="text-sm font-semibold text-gray-900 flex items-center gap-2">
+                            <svg class="w-4 h-4 text-primary-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253"/></svg>
+                            文献管理
+                        </h2>
+                    </div>
+                    <div class="p-5">
+                        <div id="chat-doc-drop-zone" class="border-2 border-dashed border-gray-300 rounded-lg p-6 text-center cursor-pointer hover:border-primary-400 hover:bg-primary-50/30 transition-all"
+                             onclick="document.getElementById('chat-doc-input').click()">
+                            <svg class="w-8 h-8 mx-auto text-gray-400 mb-2" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12"/></svg>
+                            <p class="text-sm text-gray-600">点击或拖拽上传 PDF 文献</p>
+                            <p class="text-xs text-gray-400 mt-1">支持多篇文献，上传后即可提问</p>
+                        </div>
+                        <input type="file" id="chat-doc-input" accept=".pdf" class="hidden" onchange="handleChatDocUpload(this)">
+                        <div id="chat-doc-progress" class="hidden mt-3">
+                            <div class="flex items-center gap-2 text-sm text-primary-600">
+                                <div class="spinner"></div>
+                                <span>正在提取文本并构建索引...</span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Document List Card -->
+                <div class="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden">
+                    <div class="px-5 py-4 border-b border-gray-100">
+                        <h2 class="text-sm font-semibold text-gray-900 flex items-center gap-2">
+                            <svg class="w-4 h-4 text-primary-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
+                            已加载文献
+                            <span id="chat-doc-count" class="text-gray-400 font-normal text-xs"></span>
+                        </h2>
+                    </div>
+                    <div class="p-5" id="chat-doc-list">
+                        <div class="text-center py-4 text-gray-400 text-sm">暂无文献，请先上传 PDF</div>
+                    </div>
+                </div>
+
+                <!-- Rules Status Card -->
+                <div class="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden">
+                    <div class="px-5 py-4 border-b border-gray-100">
+                        <h2 class="text-sm font-semibold text-gray-900 flex items-center gap-2">
+                            <svg class="w-4 h-4 text-primary-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+                            分类规则状态
+                        </h2>
+                    </div>
+                    <div class="p-5 space-y-3" id="chat-rules-status-content">
+                        <div class="text-center py-4 text-gray-400 text-sm">加载中...</div>
+                    </div>
+                </div>
+
+                <!-- Clear Chat Button -->
+                <button onclick="clearChat()" class="w-full py-2.5 text-sm text-danger-600 hover:bg-danger-50 rounded-lg border border-danger-200 transition-colors">
+                    清空对话与文献
+                </button>
+            </div>
+
+            <!-- Right: Chat Area -->
+            <div class="lg:col-span-3 flex flex-col bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden" style="min-height: 600px">
+                <!-- Messages -->
+                <div id="chat-messages" class="flex-1 overflow-y-auto p-5 space-y-4" style="max-height: 520px">
+                    <div class="flex items-center gap-2 justify-center text-gray-400 text-sm py-8">
+                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 10h.01M12 10h.01M16 10h.01M9 16H5a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v8a2 2 0 01-2 2h-5l-5 5v-5z"/></svg>
+                        上传文献后开始对话
+                    </div>
+                </div>
+
+                <!-- Input -->
+                <div class="border-t border-gray-200 p-4">
+                    <div class="flex gap-3">
+                        <textarea
+                            id="chat-input"
+                            rows="1"
+                            placeholder="输入问题... (Enter 发送, Shift+Enter 换行)"
+                            class="flex-1 resize-none border border-gray-300 rounded-lg px-4 py-2.5 text-sm focus:ring-2 focus:ring-primary-500 focus:border-primary-500 outline-none"
+                            onkeydown="handleChatKeydown(event)"
+                        ></textarea>
+                        <button onclick="sendChatMessage()" id="chat-send-btn" class="px-4 py-2.5 bg-primary-600 text-white rounded-lg text-sm font-medium hover:bg-primary-700 transition-colors flex-shrink-0 disabled:opacity-50 disabled:cursor-not-allowed">
+                            发送
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+        </div>
         </div>
     </main>
 
@@ -446,6 +556,223 @@
             const div = document.createElement('div');
             div.textContent = str;
             return div.innerHTML;
+        }
+
+        // ── Tab Switching ──
+        function switchTab(tab) {
+            const classifyPanel = document.getElementById('tab-classify');
+            const chatPanel = document.getElementById('tab-chat');
+            const btnClassify = document.getElementById('tab-btn-classify');
+            const btnChat = document.getElementById('tab-btn-chat');
+
+            if (tab === 'classify') {
+                classifyPanel.classList.remove('hidden');
+                chatPanel.classList.add('hidden');
+                btnClassify.className = 'px-3 py-1.5 text-sm font-medium rounded-md bg-white text-primary-700 shadow-sm';
+                btnChat.className = 'px-3 py-1.5 text-sm font-medium rounded-md text-gray-500 hover:text-gray-700';
+            } else {
+                classifyPanel.classList.add('hidden');
+                chatPanel.classList.remove('hidden');
+                btnChat.className = 'px-3 py-1.5 text-sm font-medium rounded-md bg-white text-primary-700 shadow-sm';
+                btnClassify.className = 'px-3 py-1.5 text-sm font-medium rounded-md text-gray-500 hover:text-gray-700';
+                fetchChatDocList();
+                fetchChatRulesStatus();
+                setupDragDrop('chat-doc-drop-zone', 'chat-doc-input', handleChatDocFile);
+            }
+        }
+
+        // ── Chat Document Management ──
+        let chatDocList = [];
+
+        async function handleChatDocUpload(input) {
+            if (input.files[0]) handleChatDocFile(input.files[0]);
+        }
+
+        async function handleChatDocFile(file) {
+            if (!file.name.toLowerCase().endsWith('.pdf')) {
+                showChatDocError('仅支持 PDF 文件');
+                return;
+            }
+
+            const progress = document.getElementById('chat-doc-progress');
+            progress.classList.remove('hidden');
+
+            const formData = new FormData();
+            formData.append('file', file);
+
+            try {
+                const res = await fetch(`${API_BASE}/chat/documents`, { method: 'POST', body: formData });
+                const data = await res.json();
+                if (!res.ok) throw new Error(data.detail || '上传失败');
+                await fetchChatDocList();
+            } catch (e) {
+                showChatDocError(`上传失败: ${e.message}`);
+            } finally {
+                progress.classList.add('hidden');
+                document.getElementById('chat-doc-input').value = '';
+            }
+        }
+
+        function showChatDocError(msg) {
+            const list = document.getElementById('chat-doc-list');
+            const errEl = document.createElement('div');
+            errEl.className = 'text-xs text-danger-600 bg-danger-50 rounded-md px-3 py-2 fade-in';
+            errEl.textContent = msg;
+            list.prepend(errEl);
+            setTimeout(() => errEl.remove(), 4000);
+        }
+
+        async function fetchChatDocList() {
+            try {
+                const res = await fetch(`${API_BASE}/chat/documents`);
+                const data = await res.json();
+                chatDocList = data.documents || [];
+                renderChatDocList();
+            } catch {}
+        }
+
+        function renderChatDocList() {
+            const el = document.getElementById('chat-doc-list');
+            const countEl = document.getElementById('chat-doc-count');
+            countEl.textContent = chatDocList.length ? `(${chatDocList.length})` : '';
+
+            if (chatDocList.length === 0) {
+                el.innerHTML = '<div class="text-center py-4 text-gray-400 text-sm">暂无文献，请先上传 PDF</div>';
+                return;
+            }
+
+            el.innerHTML = chatDocList.map(doc => `
+                <div class="flex items-center gap-3 p-2 rounded-lg hover:bg-gray-50 transition-colors">
+                    <svg class="w-4 h-4 text-danger-400 flex-shrink-0" fill="currentColor" viewBox="0 0 20 20"><path fill-rule="evenodd" d="M4 4a2 2 0 012-2h4.586A2 2 0 0112 2.586L15.414 6A2 2 0 0116 7.414V16a2 2 0 01-2 2H6a2 2 0 01-2-2V4z"/></svg>
+                    <div class="flex-1 min-w-0">
+                        <p class="text-sm text-gray-700 truncate">${escapeHtml(doc.filename)}</p>
+                        <p class="text-xs text-gray-400">${doc.chunk_count} 个片段</p>
+                    </div>
+                </div>
+            `).join('');
+        }
+
+        async function fetchChatRulesStatus() {
+            try {
+                const res = await fetch(`${API_BASE}/rules/status`);
+                const data = await res.json();
+                const el = document.getElementById('chat-rules-status-content');
+                if (data.loaded) {
+                    el.innerHTML = `
+                        <div class="flex items-center gap-3 p-3 bg-accent-50 rounded-lg border border-accent-100">
+                            <span class="w-3 h-3 rounded-full bg-accent-500 flex-shrink-0"></span>
+                            <div class="flex-1">
+                                <p class="text-sm font-medium text-accent-700">规则已加载</p>
+                                <p class="text-xs text-accent-600">${data.chunk_count} 个规则片段</p>
+                            </div>
+                        </div>`;
+                } else {
+                    el.innerHTML = `
+                        <div class="flex items-center gap-3 p-3 bg-gray-50 rounded-lg">
+                            <span class="w-3 h-3 rounded-full bg-gray-300 flex-shrink-0"></span>
+                            <div>
+                                <p class="text-sm font-medium text-gray-600">未加载规则</p>
+                                <p class="text-xs text-gray-400">切换到分类页上传规则</p>
+                            </div>
+                        </div>`;
+                }
+            } catch {}
+        }
+
+        async function clearChat() {
+            try {
+                await fetch(`${API_BASE}/chat/clear`, { method: 'POST' });
+                chatMessages = [];
+                chatDocList = [];
+                renderChatDocList();
+                renderChatMessages();
+            } catch {}
+        }
+
+        // ── Chat SSE Streaming ──
+        let chatMessages = [];
+
+        function handleChatKeydown(e) {
+            if (e.key === 'Enter' && !e.shiftKey) {
+                e.preventDefault();
+                sendChatMessage();
+            }
+        }
+
+        async function sendChatMessage() {
+            const input = document.getElementById('chat-input');
+            const question = input.value.trim();
+            if (!question) return;
+            input.value = '';
+
+            chatMessages.push({ role: 'user', content: question });
+            renderChatMessages();
+
+            chatMessages.push({ role: 'assistant', content: '' });
+            const aiIdx = chatMessages.length - 1;
+            renderChatMessages();
+
+            const history = chatMessages.slice(0, -2).map(m => ({ role: m.role, content: m.content }));
+
+            try {
+                const res = await fetch(`${API_BASE}/chat`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ question, history }),
+                });
+
+                const reader = res.body.getReader();
+                const decoder = new TextDecoder();
+                let buffer = '';
+
+                while (true) {
+                    const { done, value } = await reader.read();
+                    if (done) break;
+
+                    buffer += decoder.decode(value, { stream: true });
+                    const lines = buffer.split('\n');
+                    buffer = lines.pop() || '';
+
+                    for (const line of lines) {
+                        if (line.startsWith('data: ')) {
+                            const data = line.slice(6);
+                            if (data === '[DONE]') continue;
+                            chatMessages[aiIdx].content += data;
+                            renderChatMessages();
+                        }
+                    }
+                }
+            } catch (e) {
+                chatMessages[aiIdx].content = `❌ 请求失败: ${e.message}`;
+                renderChatMessages();
+            }
+        }
+
+        function renderChatMessages() {
+            const el = document.getElementById('chat-messages');
+
+            if (chatMessages.length === 0) {
+                el.innerHTML = `
+                    <div class="flex items-center gap-2 justify-center text-gray-400 text-sm py-8">
+                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 10h.01M12 10h.01M16 10h.01M9 16H5a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v8a2 2 0 01-2 2h-5l-5 5v-5z"/></svg>
+                        上传文献后开始对话
+                    </div>`;
+                return;
+            }
+
+            el.innerHTML = chatMessages.map((msg, i) => {
+                const isUser = msg.role === 'user';
+                const isStreaming = !isUser && i === chatMessages.length - 1 && msg.content === '';
+
+                return `
+                    <div class="flex ${isUser ? 'justify-end' : 'justify-start'}">
+                        <div class="max-w-[85%] px-4 py-3 text-sm leading-relaxed ${isUser ? 'chat-bubble-user text-primary-900' : 'chat-bubble-ai text-gray-700'}">
+                            <div class="whitespace-pre-wrap">${isStreaming ? '<span class="typing-cursor"></span>' : escapeHtml(msg.content)}</div>
+                        </div>
+                    </div>`;
+            }).join('');
+
+            el.scrollTop = el.scrollHeight;
         }
     </script>
 
