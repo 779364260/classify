@@ -43,22 +43,27 @@ def _safe_filename(filename: str) -> str:
     return name
 
 
-# 全局向量库实例（服务启动后由 lifespan 或首次上传初始化）
+# 全局单例实例
 _vectorstore: RuleVectorStore | None = None
 _classifier: DocumentClassifier | None = None
-
-# 全局文献对话状态
 _doc_store: DocumentVectorStore | None = None
 _doc_chat: DocumentChat | None = None
+_embeddings_instance = None
+
+
+def _get_embeddings():
+    """获取全局共享的 Embedding 实例（单例）。"""
+    global _embeddings_instance
+    if _embeddings_instance is None:
+        _embeddings_instance = create_embeddings()
+    return _embeddings_instance
 
 
 def _get_vectorstore() -> RuleVectorStore:
     """获取全局向量库实例。"""
     global _vectorstore
-    # 确保读取最新配置（避免 lru_cache 缓存旧值）
-    get_settings.cache_clear()
     if _vectorstore is None:
-        embeddings = create_embeddings()
+        embeddings = _get_embeddings()
         _vectorstore = RuleVectorStore(embeddings)
         # 尝试从磁盘加载已有索引
         _vectorstore.load()
@@ -66,7 +71,7 @@ def _get_vectorstore() -> RuleVectorStore:
 
 
 def _get_classifier() -> DocumentClassifier:
-    """获取分类器实例，若规则未加载则抛出 400。"""
+    """获取分类器实例（复用 LLM 客户端），若规则未加载则抛出 400。"""
     global _classifier
     vs = _get_vectorstore()
     if not vs.is_loaded:
@@ -74,7 +79,10 @@ def _get_classifier() -> DocumentClassifier:
             status_code=400,
             detail="分类规则未加载，请先通过 POST /rules/upload 上传分类规则文件",
         )
-    # 每次重新创建 classifier（确保与最新 vectorstore 绑定）
+    # 复用现有分类器（绑定同一 vectorstore 实例时直接返回）
+    if _classifier is not None and _classifier._vectorstore is vs:
+        return _classifier
+    # 否则创建新实例（规则重新上传后 vs 对象会变）
     from langchain_openai import ChatOpenAI
 
     settings = get_settings()
@@ -92,7 +100,7 @@ def _get_doc_store() -> DocumentVectorStore:
     """获取全局文献向量库实例。"""
     global _doc_store
     if _doc_store is None:
-        embeddings = create_embeddings()
+        embeddings = _get_embeddings()
         _doc_store = DocumentVectorStore(embeddings)
     return _doc_store
 
@@ -170,25 +178,36 @@ async def classify_batch(files: list[UploadFile] = File(...)):
     except HTTPException:
         raise
 
+    # ★ 在 SSE 流式响应启动之前，先把所有文件读入内存
+    # Starlette 的 Request.close() 会在响应开始流式传输后关闭
+    # UploadFile 底层的 SpooledTemporaryFile，导致后续 f.read() 报
+    # "I/O operation on closed file"。提前读取可规避此问题。
+    file_payloads: list[tuple[str, bytes]] = []
+    for f in files:
+        filename = _safe_filename(f.filename)
+        if not f.filename.lower().endswith(".pdf"):
+            file_payloads.append((filename, None))
+        else:
+            pdf_bytes = await f.read()
+            file_payloads.append((filename, pdf_bytes))
+
     semaphore = asyncio.Semaphore(settings.batch_max_concurrency)
-    total = len(files)
+    total = len(file_payloads)
     succeeded = 0
     failed = 0
     queue: asyncio.Queue[str | None] = asyncio.Queue()
 
-    async def _classify_one(f: UploadFile) -> None:
+    async def _classify_one(filename: str, pdf_bytes: bytes | None) -> None:
         nonlocal succeeded, failed
         async with semaphore:
-            filename = _safe_filename(f.filename)
             try:
-                if not f.filename.lower().endswith(".pdf"):
+                if pdf_bytes is None:
                     evt = BatchErrorEvent(
-                        filename=filename, message=f"文件 {f.filename} 不是 PDF 格式"
+                        filename=filename, message=f"文件 {filename} 不是 PDF 格式"
                     )
                     await queue.put(f"event: error\ndata: {evt.model_dump_json()}\n\n")
                     failed += 1
                     return
-                pdf_bytes = await f.read()
                 if len(pdf_bytes) > MAX_UPLOAD_SIZE:
                     evt = BatchErrorEvent(
                         filename=filename,
@@ -230,8 +249,11 @@ async def classify_batch(files: list[UploadFile] = File(...)):
                 failed += 1
 
     async def _run_all() -> None:
-        tasks = [asyncio.create_task(_classify_one(f)) for f in files]
-        await asyncio.gather(*tasks)
+        tasks = [
+            asyncio.create_task(_classify_one(name, data))
+            for name, data in file_payloads
+        ]
+        await asyncio.gather(*tasks, return_exceptions=True)
         done_evt = BatchDoneEvent(total=total, succeeded=succeeded, failed=failed)
         await queue.put(f"event: done\ndata: {done_evt.model_dump_json()}\n\n")
         await queue.put(None)  # sentinel to end the stream

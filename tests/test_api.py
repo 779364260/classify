@@ -13,9 +13,15 @@ def _reset_globals():
     """每个测试前后重置路由模块的全局状态。"""
     routes_module._vectorstore = None
     routes_module._classifier = None
+    routes_module._embeddings_instance = None
+    routes_module._doc_store = None
+    routes_module._doc_chat = None
     yield
     routes_module._vectorstore = None
     routes_module._classifier = None
+    routes_module._embeddings_instance = None
+    routes_module._doc_store = None
+    routes_module._doc_chat = None
 
 
 @pytest.fixture
