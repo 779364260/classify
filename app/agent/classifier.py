@@ -5,7 +5,7 @@ import asyncio
 
 from langchain_openai import ChatOpenAI
 
-from app.agent.prompts import SYSTEM_PROMPT, CLASSIFICATION_PROMPT
+from app.agent.prompts import CLASSIFICATION_PROMPT
 from app.config import get_settings
 from app.models.schemas import ClassificationResult
 from app.rag.vectorstore import RuleVectorStore
@@ -26,16 +26,22 @@ class DocumentClassifier:
         self._vectorstore = vectorstore
 
     async def classify(self, document_text: str) -> ClassificationResult:
-        """对单篇文献进行分类。
-
-        流程：
-        1. 从文献中提取关键信息作为检索查询
-        2. 多角度检索相关分类规则
-        3. 将文献内容 + 检索到的规则交给 LLM 推理分类
-        4. 解析结构化输出
-        """
+        """对单篇文献进行分类（整体在线程池中执行，不阻塞事件循环）。"""
         settings = get_settings()
+        loop = asyncio.get_running_loop()
+        return await loop.run_in_executor(
+            None, self._classify_sync, document_text, settings
+        )
 
+    def _classify_sync(
+        self, document_text: str, settings
+    ) -> ClassificationResult:
+        """同步分类逻辑，在线程池中运行。
+
+        包含 RAG 检索 + LLM 调用，全部为同步阻塞操作，
+        通过 classify() 中的 run_in_executor 在线程池中执行，
+        不阻塞主事件循环，使批量并发真正生效。
+        """
         try:
             # 截取文献前3000字符用于分类
             doc_excerpt = document_text[:3000]
@@ -61,11 +67,8 @@ class DocumentClassifier:
                 rules=rules_text,
             )
 
-            # 调用 LLM（在线程池中运行避免阻塞事件循环）
-            loop = asyncio.get_event_loop()
-            response = await loop.run_in_executor(
-                None, self._llm.invoke, prompt
-            )
+            # 调用 LLM（已经在线程池中，直接同步调用）
+            response = self._llm.invoke(prompt)
             output = response.content
 
         except Exception as e:
@@ -79,7 +82,7 @@ class DocumentClassifier:
             )
 
         # 解析结果（可能是单个或多个分类，取第一个主要分类）
-        results = self._parse_results(output)
+        results = self._parse_results(output, settings)
         if results:
             primary = results[0]
             # 如果有多个分类，附加到 reasoning
@@ -121,13 +124,12 @@ class DocumentClassifier:
         return title
 
     def _parse_results(
-        self, output: str
+        self, output: str, settings
     ) -> list[ClassificationResult]:
         """解析 LLM 输出为结构化结果列表。
 
         LLM 可能输出单个 JSON 对象或 JSON 数组。
         """
-        settings = get_settings()
         results = []
 
         # 尝试提取 JSON 数组
