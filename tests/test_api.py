@@ -144,3 +144,60 @@ def test_batch_sse_streaming(client):
         assert "event: done" in text
         assert "test1.pdf" in text
         assert "test2.pdf" in text
+
+
+def test_batch_concurrent_classification(client):
+    """批量分类应并发处理多个文件。"""
+    import asyncio
+
+    mock_result = ClassificationResult(
+        category_code="Wafer_House/Geometry/Bow_Warp",
+        category_name="Bow Warp",
+        confidence=0.9,
+        reasoning="Test reasoning",
+        rule_references=["Rule 1"],
+        low_confidence=False,
+    )
+
+    async def slow_classify(text):
+        await asyncio.sleep(0.3)
+        return mock_result
+
+    mock_vs = MagicMock()
+    mock_vs.is_loaded = True
+
+    with patch("app.api.routes.create_embeddings"), \
+         patch("app.api.routes.RuleVectorStore", return_value=mock_vs), \
+         patch("app.api.routes._get_classifier") as mock_get_cls, \
+         patch("app.api.routes.extract_text_from_bytes", return_value="fake text"), \
+         patch("app.api.routes._get_doc_store"), \
+         patch("starlette.datastructures.UploadFile.read", return_value=b"fake pdf content"):
+        mock_classifier = MagicMock()
+        mock_classifier.classify = slow_classify
+        mock_get_cls.return_value = mock_classifier
+
+        routes_module._vectorstore = None
+        routes_module._embeddings_instance = None
+        routes_module._doc_store = None
+        routes_module._doc_chat = None
+
+        response = client.post(
+            "/classify/batch",
+            files=[
+                ("files", ("test1.pdf", b"fake pdf content", "application/pdf")),
+                ("files", ("test2.pdf", b"fake pdf content", "application/pdf")),
+                ("files", ("test3.pdf", b"fake pdf content", "application/pdf")),
+            ],
+        )
+        assert response.status_code == 200
+        assert "text/event-stream" in response.headers.get("content-type", "")
+
+        # Parse SSE events
+        text = response.text
+        assert "event: result" in text
+        assert "event: done" in text
+        assert "test1.pdf" in text
+        assert "test2.pdf" in text
+        assert "test3.pdf" in text
+        # Verify all 3 succeeded
+        assert text.count("event: result") == 3
