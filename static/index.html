@@ -807,7 +807,7 @@
                             classifySucceeded++;
                             classifyCompleted++;
                             classifyResultsData.push(evt);
-                            appendClassifyResult('success', evt.filename, evt.result);
+                            appendClassifyResult('success', evt.filename, evt.result, null, evt.doc_id);
                             updateClassifyProgress();
                         } else if (currentEvent === 'error') {
                             const evt = JSON.parse(dataStr);
@@ -839,7 +839,7 @@
         document.getElementById('classify-progress-bar').style.width = `${pct}%`;
     }
 
-    function appendClassifyResult(status, filename, result, errorMsg) {
+    function appendClassifyResult(status, filename, result, errorMsg, docId) {
         const container = document.getElementById('classify-results');
         const id = 'classify-result-' + filename.replace(/[^a-zA-Z0-9]/g, '_');
 
@@ -853,11 +853,12 @@
             else if (conf >= 0.3) { badgeClass = 'bg-warning-50 text-warning-700 border-warning-200'; badgeText = '⚠ 中置信度'; }
             else { badgeClass = 'bg-danger-50 text-danger-700 border-danger-200'; badgeText = '⚠ 低置信度'; }
             const borderClass = conf >= 0.7 ? 'border-accent-200 bg-accent-50/30' : conf >= 0.3 ? 'border-warning-200 bg-warning-50/30' : 'border-danger-200 bg-danger-50/30';
+            const fileLink = docId ? `${API_BASE}/documents/${docId}/file` : '#';
 
             container.insertAdjacentHTML('beforeend', `
                 <div id="${id}" class="bg-white border ${borderClass} rounded-xl p-4 fade-in">
                     <div class="flex justify-between items-center">
-                        <span class="text-sm font-semibold text-gray-900 cursor-pointer hover:text-primary-600" onclick="goToReview()">📄 ${escapeHtml(filename)}</span>
+                        <a href="${fileLink}" target="_blank" class="text-sm font-semibold text-gray-900 hover:text-primary-600 flex items-center gap-1 no-underline">📄 ${escapeHtml(filename)} <svg class="w-3 h-3 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14"/></svg></a>
                         <span class="text-xs font-medium px-2 py-0.5 rounded-full border ${badgeClass}">${badgeText}</span>
                     </div>
                     <div class="text-sm text-gray-600 mt-1">📂 ${path}</div>
@@ -958,7 +959,7 @@
                                data-doc-id="${doc.doc_id}" onchange="updateBatchConfirmButton()" ${selectedDocIds.has(doc.doc_id) ? 'checked' : ''}>
                         <div class="flex-1 min-w-0">
                             <div class="flex items-center justify-between gap-2">
-                                <span class="text-sm font-semibold text-gray-900 truncate">📄 ${escapeHtml(doc.filename)}</span>
+                                <a href="${API_BASE}/documents/${doc.doc_id}/file" target="_blank" class="text-sm font-semibold text-gray-900 hover:text-primary-600 truncate no-underline flex items-center gap-1">📄 ${escapeHtml(doc.filename)} <svg class="w-3 h-3 text-gray-400 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14"/></svg></a>
                                 <span class="text-xs font-medium px-2 py-0.5 rounded-full border flex-shrink-0 ${badgeClass}">${badgeText}</span>
                             </div>
                             <div class="text-sm text-gray-600 mt-1">📂 ${path}</div>
@@ -1185,7 +1186,7 @@
             return `
             <div class="bg-white rounded-xl border border-gray-200 shadow-sm p-4 fade-in">
                 <div class="flex items-center justify-between">
-                    <span class="text-sm font-semibold text-gray-900 cursor-pointer hover:text-primary-600" onclick="toggleFolderDetail('${doc.doc_id}')">📄 ${escapeHtml(doc.filename)}</span>
+                    <a href="${API_BASE}/documents/${doc.doc_id}/file" target="_blank" class="text-sm font-semibold text-gray-900 hover:text-primary-600 no-underline flex items-center gap-1">📄 ${escapeHtml(doc.filename)} <svg class="w-3 h-3 text-gray-400 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14"/></svg></a>
                     <span class="text-xs px-2 py-0.5 rounded-full bg-accent-50 text-accent-700 border border-accent-200">已归档</span>
                 </div>
                 <div class="text-sm text-gray-600 mt-1">📂 ${path}</div>

@@ -36,6 +36,7 @@ class BatchResultEvent(BaseModel):
 
     filename: str = Field(description="文件名")
     result: ClassificationResult = Field(description="分类结果")
+    doc_id: str = Field(description="文献记录ID", default="")
 
 
 class BatchErrorEvent(BaseModel):

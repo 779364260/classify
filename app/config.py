@@ -27,6 +27,9 @@ class Settings(BaseSettings):
     # 文献记录持久化路径
     documents_path: str = "data/documents"
 
+    # 文献 PDF 文件存储路径
+    documents_files_path: str = "data/documents/files"
+
     # 批量分类并发限制
     batch_max_concurrency: int = 5
 

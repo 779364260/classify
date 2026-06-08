@@ -9,7 +9,7 @@ from functools import partial
 from pathlib import PurePosixPath, PureWindowsPath
 
 from fastapi import APIRouter, File, HTTPException, UploadFile
-from fastapi.responses import StreamingResponse
+from fastapi.responses import FileResponse, StreamingResponse
 
 logger = logging.getLogger(__name__)
 
@@ -50,6 +50,17 @@ def _safe_filename(filename: str) -> str:
     if not name or name.startswith("."):
         raise HTTPException(status_code=422, detail="文件名无效")
     return name
+
+
+def _save_pdf_file(doc_id: str, pdf_bytes: bytes) -> str:
+    """保存 PDF 文件到磁盘，返回文件路径。"""
+    settings = get_settings()
+    files_dir = settings.documents_files_path
+    os.makedirs(files_dir, exist_ok=True)
+    filepath = os.path.join(files_dir, f"{doc_id}.pdf")
+    with open(filepath, "wb") as f:
+        f.write(pdf_bytes)
+    return filepath
 
 
 # 全局单例实例
@@ -182,8 +193,9 @@ async def classify_document(file: UploadFile = File(...)):
     # 将分类结果写入持久化存储（状态=pending）
     try:
         store = _get_doc_store_persist()
+        doc_id = uuid.uuid4().hex[:12]
         rec = DocumentRecord(
-            doc_id=uuid.uuid4().hex[:12],
+            doc_id=doc_id,
             filename=_safe_filename(file.filename),
             category_code=result.category_code,
             category_name=result.category_name,
@@ -195,10 +207,15 @@ async def classify_document(file: UploadFile = File(...)):
             classified_at=datetime.now(timezone.utc).isoformat(),
         )
         store.add(rec)
+        # 保存原始 PDF 文件
+        _save_pdf_file(doc_id, pdf_bytes)
     except Exception:
         logger.warning("分类结果写入持久化存储失败，不影响分类返回")
 
-    return result
+    # 返回分类结果，附带 doc_id 供前端下载原始文件
+    response = result.model_dump()
+    response["doc_id"] = doc_id if 'doc_id' in dir() else ""
+    return response
 
 
 @router.post("/classify/batch")
@@ -266,16 +283,14 @@ async def classify_batch(files: list[UploadFile] = File(...)):
                 classifier = _get_classifier()
                 result = await classifier.classify(text)
 
-                evt = BatchResultEvent(filename=filename, result=result)
-                await queue.put(f"event: result\ndata: {evt.model_dump_json()}\n\n")
-                succeeded += 1
-
-                # 将分类结果写入持久化存储
+                # 将分类结果写入持久化存储并保存 PDF
+                _batch_doc_id = ""
                 try:
                     import uuid as _uuid
                     from datetime import datetime as _dt, timezone as _tz
+                    _batch_doc_id = _uuid.uuid4().hex[:12]
                     rec = DocumentRecord(
-                        doc_id=_uuid.uuid4().hex[:12],
+                        doc_id=_batch_doc_id,
                         filename=filename,
                         category_code=result.category_code,
                         category_name=result.category_name,
@@ -287,8 +302,14 @@ async def classify_batch(files: list[UploadFile] = File(...)):
                         classified_at=_dt.now(_tz.utc).isoformat(),
                     )
                     _get_doc_store_persist().add(rec)
+                    # 保存原始 PDF 文件
+                    _save_pdf_file(_batch_doc_id, pdf_bytes)
                 except Exception:
                     logger.warning("批量分类结果写入持久化存储失败")
+
+                evt = BatchResultEvent(filename=filename, result=result, doc_id=_batch_doc_id)
+                await queue.put(f"event: result\ndata: {evt.model_dump_json()}\n\n")
+                succeeded += 1
 
                 # 同时将文献加入对话向量库
                 try:
@@ -561,6 +582,24 @@ async def get_folder_tree():
     store = _get_doc_store_persist()
     tree = store.get_folder_tree()
     return {"tree": [node.model_dump() for node in tree]}
+
+
+@router.get("/documents/{doc_id}/file")
+async def get_document_file(doc_id: str):
+    """下载文献原始 PDF 文件。"""
+    store = _get_doc_store_persist()
+    rec = store.get(doc_id)
+    if rec is None:
+        raise HTTPException(status_code=404, detail=f"文献 {doc_id} 不存在")
+    settings = get_settings()
+    filepath = os.path.join(settings.documents_files_path, f"{doc_id}.pdf")
+    if not os.path.exists(filepath):
+        raise HTTPException(status_code=404, detail="原始文件未找到")
+    return FileResponse(
+        filepath,
+        media_type="application/pdf",
+        filename=rec.filename,
+    )
 
 
 class MoveRequest(BaseModel):
