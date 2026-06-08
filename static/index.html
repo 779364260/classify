@@ -226,6 +226,9 @@
                             <button onclick="batchConfirm()" id="btn-batch-confirm" class="px-4 py-1.5 text-sm font-medium text-white bg-accent-600 rounded-lg hover:bg-accent-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors" disabled>
                                 批量确认
                             </button>
+                            <button onclick="batchDeleteDocuments()" id="btn-batch-delete" class="px-4 py-1.5 text-sm font-medium text-white bg-danger-600 rounded-lg hover:bg-danger-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors" disabled>
+                                批量删除
+                            </button>
                             <button onclick="fetchPendingDocuments()" class="px-3 py-1.5 text-sm text-gray-500 hover:text-primary-600 transition-colors">
                                 🔄 刷新
                             </button>
@@ -377,6 +380,20 @@
             <div class="px-5 py-3 border-t border-gray-100 flex justify-end gap-2">
                 <button onclick="closeReclassifyModal()" class="px-4 py-2 text-sm text-gray-600 hover:text-gray-800 transition-colors">取消</button>
                 <button onclick="submitReclassify()" id="btn-submit-reclassify" class="px-4 py-2 text-sm font-medium text-white bg-primary-600 rounded-lg hover:bg-primary-700 transition-colors">确认修改</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Delete confirmation modal -->
+    <div id="delete-modal" class="modal-overlay hidden">
+        <div class="bg-white rounded-xl shadow-2xl w-full max-w-sm mx-4 overflow-hidden fade-in">
+            <div class="px-5 py-4 border-b border-gray-100">
+                <h3 class="text-sm font-semibold text-gray-900">确认删除</h3>
+                <p id="delete-modal-msg" class="text-xs text-gray-500 mt-1"></p>
+            </div>
+            <div class="px-5 py-3 border-t border-gray-100 flex justify-end gap-2">
+                <button onclick="closeDeleteModal()" class="px-4 py-2 text-sm text-gray-600 hover:text-gray-800 transition-colors">取消</button>
+                <button onclick="confirmDelete()" class="px-4 py-2 text-sm font-medium text-white bg-danger-600 rounded-lg hover:bg-danger-700 transition-colors">确认删除</button>
             </div>
         </div>
     </div>
@@ -988,6 +1005,7 @@
                         <button onclick="confirmDocument('${doc.doc_id}')" class="px-3 py-1.5 text-xs font-medium text-accent-700 bg-accent-50 border border-accent-200 rounded-lg hover:bg-accent-100 transition-colors">✓ 确认</button>
                         <button onclick="reclassifyDocument('${doc.doc_id}', '${escapeAttr(doc.filename)}')" class="px-3 py-1.5 text-xs font-medium text-primary-700 bg-primary-50 border border-primary-200 rounded-lg hover:bg-primary-100 transition-colors">✏️ 修改</button>
                         <button onclick="switchToChatWithDoc('${escapeAttr(doc.filename)}')" class="px-3 py-1.5 text-xs font-medium text-gray-600 bg-gray-50 border border-gray-200 rounded-lg hover:bg-gray-100 transition-colors">💬 对话</button>
+                        <button onclick="deleteDocument('${doc.doc_id}', '${escapeAttr(doc.filename)}', 'review')" class="px-3 py-1.5 text-xs font-medium text-danger-700 bg-danger-50 border border-danger-200 rounded-lg hover:bg-danger-100 transition-colors">🗑️ 删除</button>
                     </div>
                 </div>
             </div>`;
@@ -1093,6 +1111,80 @@
         }
     }
 
+    // Delete modal state
+    let deleteTargetIds = [];
+    let deleteIsBatch = false;
+    let deleteViewSource = 'review'; // 'review' or 'folder'
+
+    function deleteDocument(docId, filename, viewSource) {
+        deleteTargetIds = [docId];
+        deleteIsBatch = false;
+        deleteViewSource = viewSource || 'review';
+        document.getElementById('delete-modal-msg').textContent = `确定要删除「${filename}」吗？此操作不可恢复。`;
+        document.getElementById('delete-modal').classList.remove('hidden');
+    }
+
+    function batchDeleteDocuments() {
+        if (selectedDocIds.size === 0) return;
+        deleteTargetIds = Array.from(selectedDocIds);
+        deleteIsBatch = true;
+        deleteViewSource = 'review';
+        document.getElementById('delete-modal-msg').textContent = `确定要删除选中的 ${deleteTargetIds.length} 个文档吗？此操作不可恢复。`;
+        document.getElementById('delete-modal').classList.remove('hidden');
+    }
+
+    function closeDeleteModal() {
+        document.getElementById('delete-modal').classList.add('hidden');
+        deleteTargetIds = [];
+        deleteIsBatch = false;
+    }
+
+    async function confirmDelete() {
+        if (deleteTargetIds.length === 0) return;
+        try {
+            if (deleteIsBatch || deleteTargetIds.length > 1) {
+                const res = await fetch(`${API_BASE}/documents/batch-delete`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ doc_ids: deleteTargetIds }),
+                });
+                if (!res.ok) { const data = await res.json(); throw new Error(data.detail || '批量删除失败'); }
+                const result = await res.json();
+                showNotice(`已删除 ${result.deleted} 篇文献`);
+            } else {
+                const docId = deleteTargetIds[0];
+                const res = await fetch(`${API_BASE}/documents/${docId}`, { method: 'DELETE' });
+                if (!res.ok) { const data = await res.json(); throw new Error(data.detail || '删除失败'); }
+                showNotice('已删除文献');
+            }
+            closeDeleteModal();
+            // Remove cards from UI
+            deleteTargetIds.forEach(id => {
+                const card = document.getElementById('review-card-' + id) || document.getElementById('folder-card-' + id);
+                if (card) { card.style.opacity = '0'; card.style.transform = 'translateX(20px)'; card.style.transition = 'all 0.3s'; setTimeout(() => card.remove(), 300); }
+            });
+            // Update review view state
+            if (deleteViewSource === 'review') {
+                pendingDocuments = pendingDocuments.filter(d => !deleteTargetIds.includes(d.doc_id));
+                deleteTargetIds.forEach(id => selectedDocIds.delete(id));
+                document.getElementById('review-select-all').checked = false;
+                document.getElementById('review-count').textContent = pendingDocuments.length > 0 ? `(${pendingDocuments.length})` : '';
+                if (pendingDocuments.length === 0) renderPendingDocuments();
+                updateBatchConfirmButton();
+                fetchPendingCount();
+            }
+            // Update folder view state
+            if (deleteViewSource === 'folder') {
+                allArchivedDocs = allArchivedDocs.filter(d => !deleteTargetIds.includes(d.doc_id));
+                renderFolderDocs();
+            }
+            fetchFolderTree();
+        } catch (e) {
+            closeDeleteModal();
+            showNotice('删除失败: ' + e.message);
+        }
+    }
+
     function toggleSelectAll() {
         const checked = document.getElementById('review-select-all').checked;
         selectedDocIds.clear();
@@ -1108,10 +1200,13 @@
         document.querySelectorAll('.review-checkbox:checked').forEach(cb => {
             selectedDocIds.add(cb.dataset.docId);
         });
-        const btn = document.getElementById('btn-batch-confirm');
         const count = selectedDocIds.size;
-        btn.disabled = count === 0;
-        btn.textContent = count > 0 ? `批量确认 (${count})` : '批量确认';
+        const confirmBtn = document.getElementById('btn-batch-confirm');
+        confirmBtn.disabled = count === 0;
+        confirmBtn.textContent = count > 0 ? `批量确认 (${count})` : '批量确认';
+        const deleteBtn = document.getElementById('btn-batch-delete');
+        deleteBtn.disabled = count === 0;
+        deleteBtn.textContent = count > 0 ? `批量删除 (${count})` : '批量删除';
     }
 
     async function batchConfirm() {
@@ -1184,7 +1279,7 @@
             const parts = (doc.category_code || '').split('/');
             const path = parts.map(p => formatLabel(p)).join(' → ');
             return `
-            <div class="bg-white rounded-xl border border-gray-200 shadow-sm p-4 fade-in">
+            <div class="bg-white rounded-xl border border-gray-200 shadow-sm p-4 fade-in" id="folder-card-${doc.doc_id}">
                 <div class="flex items-center justify-between">
                     <a href="${API_BASE}/documents/${doc.doc_id}/file" target="_blank" class="text-sm font-semibold text-gray-900 hover:text-primary-600 no-underline flex items-center gap-1">📄 ${escapeHtml(doc.filename)} <svg class="w-3 h-3 text-gray-400 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14"/></svg></a>
                     <span class="text-xs px-2 py-0.5 rounded-full bg-accent-50 text-accent-700 border border-accent-200">已归档</span>
@@ -1205,6 +1300,7 @@
                         ${doc.archived_at ? `<div class="text-xs text-gray-400">归档于 ${formatTime(doc.archived_at)}</div>` : ''}
                     </div>
                     <button onclick="switchToChatWithDoc('${escapeAttr(doc.filename)}')" class="text-xs text-gray-500 hover:text-primary-600 ml-3">💬 对话</button>
+                    <button onclick="deleteDocument('${doc.doc_id}', '${escapeAttr(doc.filename)}', 'folder')" class="text-xs text-danger-500 hover:text-danger-700 ml-3">🗑️ 删除</button>
                 </div>
             </div>`;
         }).join('');
