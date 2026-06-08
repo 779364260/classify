@@ -48,6 +48,14 @@
         /* Folder tree items */
         .folder-item {
             display: flex; align-items: center; gap: 0.5rem; padding: 0.375rem 0.75rem;
+        }
+        .folder-chevron {
+            font-size: 10px; color: #94a3b8; transition: transform 0.15s; cursor: pointer;
+            width: 12px; text-align: center; display: inline-block;
+        }
+        .folder-chevron.rotate-90 {
+            transform: rotate(90deg);
+        }
             font-size: 0.8125rem; color: #94a3b8; cursor: pointer; border-radius: 0.375rem;
             transition: all 0.15s; border: none; background: none; text-align: left; width: 100%;
         }
@@ -574,17 +582,32 @@
 
     function renderFolderNode(node, depth) {
         const indent = depth * 12;
-        let html = `<button class="folder-item" style="padding-left: ${12 + indent}px" onclick="openFolder('${escapeAttr(node.path)}')">
-            <span>${node.children && node.children.length > 0 ? '📁' : '📂'}</span>
+        const hasChildren = node.children && node.children.length > 0;
+        const collapsed = folderCollapsedState[node.path] !== false; // default collapsed
+        const chevron = hasChildren
+            ? `<span class="folder-chevron ${collapsed ? '' : 'rotate-90'}" onclick="event.stopPropagation(); toggleFolderCollapse('${escapeAttr(node.path)}')">▶</span>`
+            : `<span style="width:12px;display:inline-block"></span>`;
+        let html = `<button class="folder-item" style="padding-left: ${8 + indent}px" onclick="openFolder('${escapeAttr(node.path)}')">
+            ${chevron}
+            <span>${hasChildren ? '📁' : '📂'}</span>
             <span class="truncate">${escapeHtml(node.name)}</span>
             ${node.count > 0 ? `<span class="ml-auto text-xs text-slate-600 flex-shrink-0">${node.count}</span>` : ''}
         </button>`;
-        if (node.children) {
+        if (hasChildren) {
+            html += `<div class="folder-children ${collapsed ? 'hidden' : ''}" data-folder-path="${escapeAttr(node.path)}">`;
             for (const child of node.children) {
                 html += renderFolderNode(child, depth + 1);
             }
+            html += `</div>`;
         }
         return html;
+    }
+
+    let folderCollapsedState = {};
+
+    function toggleFolderCollapse(path) {
+        folderCollapsedState[path] = folderCollapsedState[path] === false;
+        renderFolderTree();
     }
 
     // ================================================================
@@ -834,7 +857,7 @@
             container.insertAdjacentHTML('beforeend', `
                 <div id="${id}" class="bg-white border ${borderClass} rounded-xl p-4 fade-in">
                     <div class="flex justify-between items-center">
-                        <span class="text-sm font-semibold text-gray-900">📄 ${escapeHtml(filename)}</span>
+                        <span class="text-sm font-semibold text-gray-900 cursor-pointer hover:text-primary-600" onclick="goToReview()">📄 ${escapeHtml(filename)}</span>
                         <span class="text-xs font-medium px-2 py-0.5 rounded-full border ${badgeClass}">${badgeText}</span>
                     </div>
                     <div class="text-sm text-gray-600 mt-1">📂 ${path}</div>
@@ -872,6 +895,10 @@
     function toggleClassifyDetail(id) {
         const detail = document.getElementById(id + '-detail');
         if (detail) detail.classList.toggle('hidden');
+    }
+
+    function goToReview() {
+        switchView('review');
     }
 
     function renderClassifySummary(total, succeeded, failed) {
@@ -1158,7 +1185,7 @@
             return `
             <div class="bg-white rounded-xl border border-gray-200 shadow-sm p-4 fade-in">
                 <div class="flex items-center justify-between">
-                    <span class="text-sm font-semibold text-gray-900">📄 ${escapeHtml(doc.filename)}</span>
+                    <span class="text-sm font-semibold text-gray-900 cursor-pointer hover:text-primary-600" onclick="toggleFolderDetail('${doc.doc_id}')">📄 ${escapeHtml(doc.filename)}</span>
                     <span class="text-xs px-2 py-0.5 rounded-full bg-accent-50 text-accent-700 border border-accent-200">已归档</span>
                 </div>
                 <div class="text-sm text-gray-600 mt-1">📂 ${path}</div>
