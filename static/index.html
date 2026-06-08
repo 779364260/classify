@@ -1083,6 +1083,8 @@
 
     async function submitReclassify() {
         if (!reclassifyDocId) return;
+        // 保存 ID，closeReclassifyModal() 会清空全局变量
+        const docIdToReclassify = reclassifyDocId;
         const code = document.getElementById('reclassify-code').value.trim();
         const name = document.getElementById('reclassify-name').value.trim();
         if (!code || !name) {
@@ -1090,7 +1092,7 @@
             return;
         }
         try {
-            const res = await fetch(`${API_BASE}/documents/${reclassifyDocId}/reclassify`, {
+            const res = await fetch(`${API_BASE}/documents/${docIdToReclassify}/reclassify`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ new_category_code: code, new_category_name: name }),
@@ -1098,10 +1100,10 @@
             if (!res.ok) { const data = await res.json(); throw new Error(data.detail || '修改失败'); }
             closeReclassifyModal();
             // Remove card
-            const card = document.getElementById('review-card-' + reclassifyDocId);
+            const card = document.getElementById('review-card-' + docIdToReclassify);
             if (card) { card.style.opacity = '0'; setTimeout(() => card.remove(), 300); }
-            pendingDocuments = pendingDocuments.filter(d => d.doc_id !== reclassifyDocId);
-            selectedDocIds.delete(reclassifyDocId);
+            pendingDocuments = pendingDocuments.filter(d => d.doc_id !== docIdToReclassify);
+            selectedDocIds.delete(docIdToReclassify);
             document.getElementById('review-count').textContent = pendingDocuments.length > 0 ? `(${pendingDocuments.length})` : '';
             if (pendingDocuments.length === 0) renderPendingDocuments();
             fetchPendingCount();
@@ -1141,32 +1143,35 @@
 
     async function confirmDelete() {
         if (deleteTargetIds.length === 0) return;
+        // 保存 ID 列表，closeDeleteModal() 会清空全局变量
+        const idsToDelete = [...deleteTargetIds];
+        const viewSource = deleteViewSource;
         try {
-            if (deleteIsBatch || deleteTargetIds.length > 1) {
+            if (deleteIsBatch || idsToDelete.length > 1) {
                 const res = await fetch(`${API_BASE}/documents/batch-delete`, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ doc_ids: deleteTargetIds }),
+                    body: JSON.stringify({ doc_ids: idsToDelete }),
                 });
                 if (!res.ok) { const data = await res.json(); throw new Error(data.detail || '批量删除失败'); }
                 const result = await res.json();
                 showNotice(`已删除 ${result.deleted} 篇文献`);
             } else {
-                const docId = deleteTargetIds[0];
+                const docId = idsToDelete[0];
                 const res = await fetch(`${API_BASE}/documents/${docId}`, { method: 'DELETE' });
                 if (!res.ok) { const data = await res.json(); throw new Error(data.detail || '删除失败'); }
                 showNotice('已删除文献');
             }
             closeDeleteModal();
             // Remove cards from UI
-            deleteTargetIds.forEach(id => {
+            idsToDelete.forEach(id => {
                 const card = document.getElementById('review-card-' + id) || document.getElementById('folder-card-' + id);
                 if (card) { card.style.opacity = '0'; card.style.transform = 'translateX(20px)'; card.style.transition = 'all 0.3s'; setTimeout(() => card.remove(), 300); }
             });
             // Update review view state
-            if (deleteViewSource === 'review') {
-                pendingDocuments = pendingDocuments.filter(d => !deleteTargetIds.includes(d.doc_id));
-                deleteTargetIds.forEach(id => selectedDocIds.delete(id));
+            if (viewSource === 'review') {
+                pendingDocuments = pendingDocuments.filter(d => !idsToDelete.includes(d.doc_id));
+                idsToDelete.forEach(id => selectedDocIds.delete(id));
                 document.getElementById('review-select-all').checked = false;
                 document.getElementById('review-count').textContent = pendingDocuments.length > 0 ? `(${pendingDocuments.length})` : '';
                 if (pendingDocuments.length === 0) renderPendingDocuments();
@@ -1174,8 +1179,8 @@
                 fetchPendingCount();
             }
             // Update folder view state
-            if (deleteViewSource === 'folder') {
-                allArchivedDocs = allArchivedDocs.filter(d => !deleteTargetIds.includes(d.doc_id));
+            if (viewSource === 'folder') {
+                allArchivedDocs = allArchivedDocs.filter(d => !idsToDelete.includes(d.doc_id));
                 renderFolderDocs();
             }
             fetchFolderTree();
