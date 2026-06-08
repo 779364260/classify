@@ -33,6 +33,25 @@ class DocumentStore:
         self._records[record.doc_id] = record
         self._save()
 
+    def delete(self, doc_id: str) -> bool:
+        """删除文献记录，返回是否成功。"""
+        if doc_id not in self._records:
+            return False
+        del self._records[doc_id]
+        self._save()
+        return True
+
+    def batch_delete(self, doc_ids: list[str]) -> dict:
+        """批量删除文献记录，返回 {deleted: int, not_found: int}。"""
+        deleted = 0
+        not_found = 0
+        for doc_id in doc_ids:
+            if self.delete(doc_id):
+                deleted += 1
+            else:
+                not_found += 1
+        return {"deleted": deleted, "not_found": not_found}
+
     def get(self, doc_id: str) -> DocumentRecord | None:
         return self._records.get(doc_id)
 

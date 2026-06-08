@@ -150,3 +150,69 @@ def test_move_pending_raises(store):
     store.add(_make_record(doc_id="1"))
     with pytest.raises(ValueError, match="仅已归档文献可移动"):
         store.move("1", "半导体/器件")
+
+
+def test_delete_document(store):
+    rec = _make_record(doc_id="del1")
+    store.add(rec)
+    assert store.get("del1") is not None
+    result = store.delete("del1")
+    assert result is True
+    assert store.get("del1") is None
+
+
+def test_delete_nonexistent(store):
+    result = store.delete("nonexistent")
+    assert result is False
+
+
+def test_delete_persists_to_disk(store):
+    rec = _make_record(doc_id="del2")
+    store.add(rec)
+    store.delete("del2")
+    filepath = os.path.join(store.data_dir, "documents.json")
+    with open(filepath, "r", encoding="utf-8") as f:
+        data = json.load(f)
+    assert "del2" not in data
+
+
+def test_delete_removes_from_list(store):
+    store.add(_make_record(doc_id="1"))
+    store.add(_make_record(doc_id="2"))
+    store.delete("1")
+    pending = store.list_pending()
+    assert len(pending) == 1
+    assert pending[0].doc_id == "2"
+
+
+def test_delete_archived_updates_folder_tree(store):
+    store.add(_make_record(doc_id="1", category_code="半导体/工艺"))
+    store.confirm("1")
+    tree = store.get_folder_tree()
+    assert tree[0].count == 1
+    store.delete("1")
+    tree = store.get_folder_tree()
+    assert len(tree) == 0
+
+
+def test_batch_delete(store):
+    store.add(_make_record(doc_id="1"))
+    store.add(_make_record(doc_id="2"))
+    store.add(_make_record(doc_id="3"))
+    result = store.batch_delete(["1", "2", "3"])
+    assert result["deleted"] == 3
+    assert result["not_found"] == 0
+    assert len(store.list_all()) == 0
+
+
+def test_batch_delete_partial(store):
+    store.add(_make_record(doc_id="1"))
+    result = store.batch_delete(["1", "nonexistent"])
+    assert result["deleted"] == 1
+    assert result["not_found"] == 1
+
+
+def test_batch_delete_empty(store):
+    result = store.batch_delete([])
+    assert result["deleted"] == 0
+    assert result["not_found"] == 0
