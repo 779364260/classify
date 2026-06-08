@@ -84,3 +84,29 @@ class DocMeta(BaseModel):
     filename: str = Field(description="文件名")
     chunk_count: int = Field(description="切分片段数")
     added_at: str = Field(description="添加时间 ISO 格式")
+
+
+class DocumentRecord(BaseModel):
+    """文献记录——持久化分类结果与审核状态。"""
+
+    doc_id: str = Field(description="文献唯一标识")
+    filename: str = Field(description="文件名")
+    category_code: str = Field(description="分类号，如 R319")
+    category_name: str = Field(description="分类名")
+    confidence: float = Field(description="置信度 0-1", ge=0.0, le=1.0)
+    reasoning: str = Field(description="分类理由", default="")
+    rule_references: list[str] = Field(description="引用规则", default_factory=list)
+    low_confidence: bool = Field(description="低置信度标记", default=False)
+    status: Literal["pending", "archived"] = Field(description="审核状态", default="pending")
+    folder_path: str = Field(description="归档文件夹路径", default="")
+    classified_at: str = Field(description="分类时间 ISO 格式")
+    archived_at: str | None = Field(description="归档时间 ISO 格式", default=None)
+
+
+class FolderNode(BaseModel):
+    """文件夹树节点。"""
+
+    name: str = Field(description="文件夹名")
+    path: str = Field(description="完整路径，如 半导体/工艺")
+    count: int = Field(description="该文件夹下文献数", default=0)
+    children: list["FolderNode"] = Field(default_factory=list)
