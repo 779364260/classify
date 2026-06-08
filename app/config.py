@@ -24,6 +24,9 @@ class Settings(BaseSettings):
     vectorstore_path: str = "data/vectorstore"
     rules_path: str = "data/rules"
 
+    # 文献记录持久化路径
+    documents_path: str = "data/documents"
+
     # 批量分类并发限制
     batch_max_concurrency: int = 5
 

@@ -2,6 +2,7 @@
 import asyncio
 import logging
 import os
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from functools import partial
 from pathlib import PurePosixPath, PureWindowsPath
@@ -20,8 +21,10 @@ from app.models.schemas import (
     BatchResultEvent,
     ChatRequest,
     ClassificationResult,
+    DocumentRecord,
     RulesStatus,
 )
+from app.store.document_store import DocumentStore
 from app.pdf.extractor import extract_text_from_bytes
 from app.rag.doc_vectorstore import DocumentVectorStore
 from app.rag.embeddings import create_embeddings
@@ -32,6 +35,9 @@ router = APIRouter()
 
 # 上传文件大小上限（50 MB）
 MAX_UPLOAD_SIZE = 50 * 1024 * 1024
+
+# 独立线程池：避免 doc_store.add_document 等阻塞调用占满默认线程池
+_doc_io_pool = ThreadPoolExecutor(max_workers=4, thread_name_prefix="doc_io")
 
 
 def _safe_filename(filename: str) -> str:
@@ -49,6 +55,16 @@ _classifier: DocumentClassifier | None = None
 _doc_store: DocumentVectorStore | None = None
 _doc_chat: DocumentChat | None = None
 _embeddings_instance = None
+_doc_store_persist: DocumentStore | None = None
+
+
+def _get_doc_store_persist() -> DocumentStore:
+    """获取全局文献记录持久化存储实例。"""
+    global _doc_store_persist
+    if _doc_store_persist is None:
+        settings = get_settings()
+        _doc_store_persist = DocumentStore(data_dir=settings.documents_path)
+    return _doc_store_persist
 
 
 def _get_embeddings():
@@ -91,6 +107,7 @@ def _get_classifier() -> DocumentClassifier:
         api_key=settings.openai_api_key,
         base_url=settings.openai_base_url,
         temperature=0,
+        request_timeout=180,
     )
     _classifier = DocumentClassifier(llm=llm, vectorstore=vs)
     return _classifier
@@ -152,7 +169,7 @@ async def classify_document(file: UploadFile = File(...)):
         doc_store = _get_doc_store()
         loop = asyncio.get_running_loop()
         await loop.run_in_executor(
-            None, doc_store.add_document, text, _safe_filename(file.filename)
+            _doc_io_pool, doc_store.add_document, text, _safe_filename(file.filename)
         )
         global _doc_chat
         _doc_chat = None  # 重置对话引擎以绑定新文献
@@ -236,7 +253,7 @@ async def classify_batch(files: list[UploadFile] = File(...)):
                     doc_store = _get_doc_store()
                     loop = asyncio.get_running_loop()
                     await loop.run_in_executor(
-                        None, doc_store.add_document, text, filename
+                        _doc_io_pool, doc_store.add_document, text, filename
                     )
                     global _doc_chat
                     _doc_chat = None
@@ -369,7 +386,7 @@ async def upload_chat_document(file: UploadFile = File(...)):
     try:
         loop = asyncio.get_running_loop()
         doc_id = await loop.run_in_executor(
-            None, doc_store.add_document, text, _safe_filename(file.filename)
+            _doc_io_pool, doc_store.add_document, text, _safe_filename(file.filename)
         )
     except ValueError as e:
         raise HTTPException(status_code=422, detail=str(e))
