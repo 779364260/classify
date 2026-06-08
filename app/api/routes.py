@@ -579,18 +579,25 @@ async def batch_confirm_documents(doc_ids: list[str]):
 
 @router.post("/documents/batch-delete")
 async def batch_delete_documents(request: BatchDeleteRequest):
-    """批量删除文献。"""
+    """批量删除文献。
+
+    采用 best-effort 策略：不存在的 doc_id 跳过而非报错，
+    与 batch-confirm 的 fail-fast 策略不同，因为删除操作天然幂等。
+    """
     store = _get_doc_store_persist()
-    deleted = 0
-    not_found = 0
-    details = []
+    # 先收集记录信息，用于后续 PDF 清理
+    records_to_delete: dict[str, str] = {}  # doc_id -> filename
+    not_found_ids: list[str] = []
     for doc_id in request.doc_ids:
         rec = store.get(doc_id)
         if rec is None:
-            not_found += 1
-            details.append({"doc_id": doc_id, "success": False, "reason": "not_found"})
-            continue
-        # 删除 PDF 文件
+            not_found_ids.append(doc_id)
+        else:
+            records_to_delete[doc_id] = rec.filename
+    # 批量删除记录
+    result = store.batch_delete(list(records_to_delete.keys()))
+    # 清理 PDF 文件
+    for doc_id in records_to_delete:
         try:
             settings = get_settings()
             filepath = os.path.join(settings.documents_files_path, f"{doc_id}.pdf")
@@ -598,11 +605,14 @@ async def batch_delete_documents(request: BatchDeleteRequest):
                 os.remove(filepath)
         except Exception:
             logger.warning(f"删除 PDF 文件失败: {doc_id}.pdf")
-        # 删除记录
-        store.delete(doc_id)
-        deleted += 1
-        details.append({"doc_id": doc_id, "filename": rec.filename, "success": True})
-    return {"deleted": deleted, "not_found": not_found, "details": details}
+    details = [
+        {"doc_id": doc_id, "filename": records_to_delete[doc_id], "success": True}
+        for doc_id in records_to_delete
+    ] + [
+        {"doc_id": doc_id, "success": False, "reason": "not_found"}
+        for doc_id in not_found_ids
+    ]
+    return {"deleted": result["deleted"], "not_found": len(not_found_ids), "details": details}
 
 
 @router.get("/folders/tree")
