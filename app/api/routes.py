@@ -2,6 +2,7 @@
 import asyncio
 import logging
 import os
+import uuid
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from functools import partial
@@ -176,6 +177,25 @@ async def classify_document(file: UploadFile = File(...)):
     except Exception:
         logger.warning("分类后添加文献到对话库失败，不影响分类结果")
 
+    # 将分类结果写入持久化存储（状态=pending）
+    try:
+        store = _get_doc_store_persist()
+        rec = DocumentRecord(
+            doc_id=uuid.uuid4().hex[:12],
+            filename=_safe_filename(file.filename),
+            category_code=result.category_code,
+            category_name=result.category_name,
+            confidence=result.confidence,
+            reasoning=result.reasoning,
+            rule_references=result.rule_references,
+            low_confidence=result.low_confidence,
+            status="pending",
+            classified_at=datetime.now(timezone.utc).isoformat(),
+        )
+        store.add(rec)
+    except Exception:
+        logger.warning("分类结果写入持久化存储失败，不影响分类返回")
+
     return result
 
 
@@ -247,6 +267,26 @@ async def classify_batch(files: list[UploadFile] = File(...)):
                 evt = BatchResultEvent(filename=filename, result=result)
                 await queue.put(f"event: result\ndata: {evt.model_dump_json()}\n\n")
                 succeeded += 1
+
+                # 将分类结果写入持久化存储
+                try:
+                    import uuid as _uuid
+                    from datetime import datetime as _dt, timezone as _tz
+                    rec = DocumentRecord(
+                        doc_id=_uuid.uuid4().hex[:12],
+                        filename=filename,
+                        category_code=result.category_code,
+                        category_name=result.category_name,
+                        confidence=result.confidence,
+                        reasoning=result.reasoning,
+                        rule_references=result.rule_references,
+                        low_confidence=result.low_confidence,
+                        status="pending",
+                        classified_at=_dt.now(_tz.utc).isoformat(),
+                    )
+                    _get_doc_store_persist().add(rec)
+                except Exception:
+                    logger.warning("批量分类结果写入持久化存储失败")
 
                 # 同时将文献加入对话向量库
                 try:
