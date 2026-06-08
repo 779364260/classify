@@ -179,12 +179,15 @@ async def classify_document(file: UploadFile = File(...)):
     classifier = _get_classifier()
     result = await classifier.classify(text)
 
+    # 统一 doc_id：向量库与持久化存储共用同一 ID
+    doc_id = uuid.uuid4().hex[:12]
+
     # 同时将文献加入对话向量库，这样切换到对话页无需重新上传
     try:
         doc_store = _get_doc_store()
         loop = asyncio.get_running_loop()
         await loop.run_in_executor(
-            _doc_io_pool, doc_store.add_document, text, _safe_filename(file.filename)
+            _doc_io_pool, doc_store.add_document, text, _safe_filename(file.filename), doc_id
         )
         global _doc_chat
         _doc_chat = None  # 重置对话引擎以绑定新文献
@@ -194,7 +197,6 @@ async def classify_document(file: UploadFile = File(...)):
     # 将分类结果写入持久化存储（状态=pending）
     try:
         store = _get_doc_store_persist()
-        doc_id = uuid.uuid4().hex[:12]
         rec = DocumentRecord(
             doc_id=doc_id,
             filename=_safe_filename(file.filename),
@@ -215,7 +217,7 @@ async def classify_document(file: UploadFile = File(...)):
 
     # 返回分类结果，附带 doc_id 供前端下载原始文件
     response = result.model_dump()
-    response["doc_id"] = doc_id if 'doc_id' in dir() else ""
+    response["doc_id"] = doc_id
     return response
 
 
@@ -317,7 +319,7 @@ async def classify_batch(files: list[UploadFile] = File(...)):
                     doc_store = _get_doc_store()
                     loop = asyncio.get_running_loop()
                     await loop.run_in_executor(
-                        _doc_io_pool, doc_store.add_document, text, filename
+                        _doc_io_pool, doc_store.add_document, text, filename, _batch_doc_id
                     )
                     global _doc_chat
                     _doc_chat = None
@@ -480,8 +482,10 @@ async def chat_with_documents(request: ChatRequest):
 
     doc_chat = _get_doc_chat()
 
+    doc_ids = request.doc_ids if request.doc_ids else None
+
     async def event_stream():
-        async for chunk in doc_chat.chat(request.question, request.history):
+        async for chunk in doc_chat.chat(request.question, request.history, doc_ids=doc_ids):
             yield f"data: {chunk}\n\n"
         yield "data: [DONE]\n\n"
 
@@ -504,6 +508,46 @@ async def clear_chat():
     doc_store.clear()
     _doc_chat = None
     return {"message": "对话上下文已清空"}
+
+
+@router.post("/chat/documents/{doc_id}")
+async def add_document_to_chat(doc_id: str):
+    """将已归档/待审核文献加入对话上下文。"""
+    store = _get_doc_store_persist()
+    rec = store.get(doc_id)
+    if rec is None:
+        raise HTTPException(status_code=404, detail=f"文献 {doc_id} 不存在")
+
+    settings = get_settings()
+    filepath = os.path.join(settings.documents_files_path, f"{doc_id}.pdf")
+    if not os.path.exists(filepath):
+        raise HTTPException(status_code=404, detail="原始PDF文件未找到")
+
+    with open(filepath, "rb") as f:
+        pdf_bytes = f.read()
+
+    try:
+        text = extract_text_from_bytes(pdf_bytes)
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e))
+
+    doc_store = _get_doc_store()
+    try:
+        loop = asyncio.get_running_loop()
+        existing_doc_id = await loop.run_in_executor(
+            _doc_io_pool, doc_store.add_document, text, rec.filename, doc_id
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e))
+
+    global _doc_chat
+    _doc_chat = None
+
+    return {
+        "doc_id": existing_doc_id,
+        "filename": rec.filename,
+        "chunk_count": doc_store.document_list[-1].chunk_count if doc_store.document_list else 0,
+    }
 
 
 @router.get("/rules/status", response_model=RulesStatus)

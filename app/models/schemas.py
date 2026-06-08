@@ -68,6 +68,9 @@ class ChatRequest(BaseModel):
     history: list[ChatMessage] = Field(
         description="对话历史", default_factory=list
     )
+    doc_ids: list[str] = Field(
+        description="限定检索的文献ID列表", default_factory=list
+    )
 
 
 class ChatSource(BaseModel):
@@ -76,6 +79,7 @@ class ChatSource(BaseModel):
     content: str = Field(description="原文片段")
     filename: str = Field(description="来源文献文件名")
     chunk_index: int = Field(description="片段序号")
+    doc_id: str = Field(description="来源文献ID", default="")
 
 
 class DocMeta(BaseModel):

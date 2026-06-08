@@ -34,6 +34,7 @@ class DocumentChat:
         self,
         question: str,
         history: list[ChatMessage],
+        doc_ids: list[str] | None = None,
     ) -> AsyncGenerator[str, None]:
         """流式对话。"""
         settings = get_settings()
@@ -41,7 +42,7 @@ class DocumentChat:
         # 1. 文献库检索
         doc_sources: list[ChatSource] = []
         if self._doc_store.is_loaded:
-            doc_sources = self._doc_store.retrieve(question, top_k=6)
+            doc_sources = self._doc_store.retrieve(question, top_k=6, doc_ids=doc_ids)
 
         # 2. 规则库检索（仅当规则已加载时）
         rule_sources: list[str] = []

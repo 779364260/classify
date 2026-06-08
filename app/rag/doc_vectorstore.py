@@ -30,9 +30,10 @@ class DocumentVectorStore:
     def document_list(self) -> list[DocMeta]:
         return list(self._documents.values())
 
-    def add_document(self, text: str, filename: str) -> str:
+    def add_document(self, text: str, filename: str, doc_id: str | None = None) -> str:
         settings = get_settings()
-        doc_id = uuid.uuid4().hex[:12]
+        if doc_id is None:
+            doc_id = uuid.uuid4().hex[:12]
 
         splitter = RecursiveCharacterTextSplitter(
             chunk_size=settings.chunk_size,
@@ -71,22 +72,44 @@ class DocumentVectorStore:
 
         return doc_id
 
-    def retrieve(self, query: str, top_k: int = 6) -> list[ChatSource]:
+    def retrieve(self, query: str, top_k: int = 6, doc_ids: list[str] | None = None) -> list[ChatSource]:
         if self._vectorstore is None:
             return []
 
-        results = self._vectorstore.similarity_search(query, k=top_k)
-        sources = []
-        for doc in results:
-            meta = doc.metadata
-            sources.append(
-                ChatSource(
-                    content=doc.page_content,
-                    filename=meta.get("filename", "未知"),
-                    chunk_index=meta.get("chunk_index", 0),
+        if doc_ids:
+            # Per-document retrieval: filter FAISS results by doc_id
+            fetch_k = max(top_k * 4, 50)
+            all_results = []
+            for target_doc_id in doc_ids:
+                results = self._vectorstore.similarity_search(
+                    query, k=top_k, filter={"doc_id": target_doc_id}, fetch_k=fetch_k
                 )
-            )
-        return sources
+                for doc in results:
+                    meta = doc.metadata
+                    all_results.append(
+                        ChatSource(
+                            content=doc.page_content,
+                            filename=meta.get("filename", "未知"),
+                            chunk_index=meta.get("chunk_index", 0),
+                            doc_id=meta.get("doc_id", ""),
+                        )
+                    )
+            return all_results[:top_k]
+        else:
+            # Global retrieval (original behavior)
+            results = self._vectorstore.similarity_search(query, k=top_k)
+            sources = []
+            for doc in results:
+                meta = doc.metadata
+                sources.append(
+                    ChatSource(
+                        content=doc.page_content,
+                        filename=meta.get("filename", "未知"),
+                        chunk_index=meta.get("chunk_index", 0),
+                        doc_id=meta.get("doc_id", ""),
+                    )
+                )
+            return sources
 
     def clear(self) -> None:
         self._vectorstore = None
