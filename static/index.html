@@ -276,7 +276,7 @@
                             📤 上传文献
                         </button>
                         <button onclick="clearChat()" class="px-3 py-1.5 text-xs text-danger-600 hover:bg-danger-50 rounded-lg border border-danger-200 transition-colors">
-                            清空
+                            清空对话
                         </button>
                     </div>
                 </div>
@@ -1008,7 +1008,7 @@
                     <div class="mt-3 ml-7 flex items-center gap-2">
                         <button onclick="confirmDocument('${doc.doc_id}')" class="px-3 py-1.5 text-xs font-medium text-accent-700 bg-accent-50 border border-accent-200 rounded-lg hover:bg-accent-100 transition-colors">✓ 确认</button>
                         <button onclick="reclassifyDocument('${doc.doc_id}', '${escapeAttr(doc.filename)}')" class="px-3 py-1.5 text-xs font-medium text-primary-700 bg-primary-50 border border-primary-200 rounded-lg hover:bg-primary-100 transition-colors">✏️ 修改</button>
-                        <button onclick="switchToChatWithDoc('${escapeAttr(doc.filename)}')" class="px-3 py-1.5 text-xs font-medium text-gray-600 bg-gray-50 border border-gray-200 rounded-lg hover:bg-gray-100 transition-colors">💬 对话</button>
+                        <button onclick="switchToChatWithDoc('${doc.doc_id}', '${escapeAttr(doc.filename)}')" class="px-3 py-1.5 text-xs font-medium text-gray-600 bg-gray-50 border border-gray-200 rounded-lg hover:bg-gray-100 transition-colors">💬 对话</button>
                         <button onclick="deleteDocument('${doc.doc_id}', '${escapeAttr(doc.filename)}', 'review')" class="px-3 py-1.5 text-xs font-medium text-danger-700 bg-danger-50 border border-danger-200 rounded-lg hover:bg-danger-100 transition-colors">🗑️ 删除</button>
                     </div>
                 </div>
@@ -1247,8 +1247,38 @@
         }
     }
 
-    function switchToChatWithDoc(filename) {
+    async function switchToChatWithDoc(docId, filename) {
+        // Save current chat history if any
+        if (activeChatDocId && chatMessages.length > 0) {
+            chatHistories[activeChatDocId] = [...chatMessages];
+        }
+        activeChatDocId = docId;
+        activeChatFilename = filename;
+
+        // Ensure document is in chat vectorstore
+        try {
+            await fetch(`${API_BASE}/chat/documents/${docId}`, { method: 'POST' });
+        } catch (e) {
+            showNotice('加载文献到对话上下文失败: ' + e.message);
+        }
+
+        // Load this document's chat history
+        chatMessages = chatHistories[docId] || [];
+        renderChatMessages();
+        renderChatDocHeader();
         switchView('view-chat');
+    }
+
+    function renderChatDocHeader() {
+        const container = document.getElementById('chat-doc-chips-list');
+        if (activeChatDocId) {
+            container.innerHTML = `
+            <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-sm bg-primary-50 text-primary-700 border border-primary-200 font-medium">
+                📄 ${escapeHtml(activeChatFilename)}
+            </span>`;
+        } else {
+            container.innerHTML = '<span class="text-xs text-gray-400">暂无</span>';
+        }
     }
 
     // ================================================================
@@ -1308,7 +1338,7 @@
                         <div class="text-xs text-gray-600 whitespace-pre-wrap bg-gray-50 rounded-lg p-3 border border-gray-100">${escapeHtml(doc.reasoning || '无分类理由')}</div>
                         ${doc.archived_at ? `<div class="text-xs text-gray-400">归档于 ${formatTime(doc.archived_at)}</div>` : ''}
                     </div>
-                    <button onclick="switchToChatWithDoc('${escapeAttr(doc.filename)}')" class="text-xs text-gray-500 hover:text-primary-600 ml-3">💬 对话</button>
+                    <button onclick="switchToChatWithDoc('${doc.doc_id}', '${escapeAttr(doc.filename)}')" class="text-xs text-gray-500 hover:text-primary-600 ml-3">💬 对话</button>
                     <button onclick="deleteDocument('${doc.doc_id}', '${escapeAttr(doc.filename)}', 'folder')" class="text-xs text-danger-500 hover:text-danger-700 ml-3">🗑️ 删除</button>
                 </div>
             </div>`;
@@ -1326,6 +1356,9 @@
     let chatMessages = [];
     let chatDocList = [];
     let chatDocListNeedsRefresh = false;
+    let chatHistories = {};      // { doc_id: [{role, content}, ...] }
+    let activeChatDocId = null;  // currently chatting with this document
+    let activeChatFilename = '';
 
     async function fetchChatDocList() {
         try {
@@ -1337,16 +1370,8 @@
     }
 
     function renderChatDocChips() {
-        const container = document.getElementById('chat-doc-chips-list');
-        if (chatDocList.length === 0) {
-            container.innerHTML = '<span class="text-xs text-gray-400">暂无</span>';
-            return;
-        }
-        container.innerHTML = chatDocList.map(doc => `
-            <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs bg-primary-50 text-primary-700 border border-primary-200">
-                📄 ${escapeHtml(doc.filename)}
-            </span>
-        `).join('');
+        // Use renderChatDocHeader for active document display
+        renderChatDocHeader();
     }
 
     async function handleChatDocUpload(input) {
@@ -1363,7 +1388,17 @@
         try {
             const res = await fetch(`${API_BASE}/chat/documents`, { method: 'POST', body: formData });
             if (!res.ok) { const data = await res.json(); throw new Error(data.detail || '上传失败'); }
-            await fetchChatDocList();
+            const data = await res.json();
+            // Save previous chat history
+            if (activeChatDocId && chatMessages.length > 0) {
+                chatHistories[activeChatDocId] = [...chatMessages];
+            }
+            // Switch to this document's chat
+            activeChatDocId = data.doc_id;
+            activeChatFilename = file.name;
+            chatMessages = chatHistories[data.doc_id] || [];
+            renderChatMessages();
+            renderChatDocHeader();
         } catch (e) {
             showNotice('上传失败: ' + e.message);
         } finally {
@@ -1372,13 +1407,19 @@
     }
 
     async function clearChat() {
-        try {
-            await fetch(`${API_BASE}/chat/clear`, { method: 'POST' });
+        if (activeChatDocId) {
+            chatHistories[activeChatDocId] = [];
+            chatMessages = [];
+        } else {
+            try {
+                await fetch(`${API_BASE}/chat/clear`, { method: 'POST' });
+            } catch {}
+            chatHistories = {};
             chatMessages = [];
             chatDocList = [];
-            renderChatMessages();
-            renderChatDocChips();
-        } catch {}
+        }
+        renderChatMessages();
+        renderChatDocHeader();
     }
 
     function handleChatKeydown(e) {
@@ -1407,7 +1448,7 @@
             const res = await fetch(`${API_BASE}/chat`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ question, history }),
+                body: JSON.stringify({ question, history, doc_ids: activeChatDocId ? [activeChatDocId] : [] }),
             });
 
             const reader = res.body.getReader();
@@ -1430,6 +1471,10 @@
                         renderChatMessages();
                     }
                 }
+            }
+            // Save chat history for this document
+            if (activeChatDocId) {
+                chatHistories[activeChatDocId] = [...chatMessages];
             }
         } catch (e) {
             chatMessages[aiIdx].content = `请求失败: ${e.message}`;
