@@ -288,3 +288,63 @@ def test_folder_tree(client, tmp_path):
     assert res.status_code == 200
     tree = res.json()["tree"]
     assert len(tree) > 0
+
+
+def test_delete_document(client, tmp_path):
+    import app.api.routes as r
+    import os
+    r._doc_store_persist = DocumentStore(data_dir=str(tmp_path))
+    rec = DocumentRecord(
+        doc_id="del1", filename="test.pdf", category_code="半导体/工艺",
+        category_name="工艺", confidence=0.85, classified_at="2026-01-01T00:00:00Z",
+    )
+    r._doc_store_persist.add(rec)
+    # Create a fake PDF file
+    files_dir = os.path.join(str(tmp_path), "files")
+    os.makedirs(files_dir, exist_ok=True)
+    with open(os.path.join(files_dir, "del1.pdf"), "wb") as f:
+        f.write(b"fake pdf")
+    with patch("app.api.routes.get_settings") as mock_settings:
+        mock_settings.return_value.documents_files_path = files_dir
+        res = client.delete("/documents/del1")
+    assert res.status_code == 200
+    assert res.json()["success"] is True
+    assert r._doc_store_persist.get("del1") is None
+
+
+def test_delete_document_not_found(client, tmp_path):
+    import app.api.routes as r
+    r._doc_store_persist = DocumentStore(data_dir=str(tmp_path))
+    res = client.delete("/documents/nonexistent")
+    assert res.status_code == 404
+
+
+def test_batch_delete_documents(client, tmp_path):
+    import app.api.routes as r
+    r._doc_store_persist = DocumentStore(data_dir=str(tmp_path))
+    for i in range(3):
+        rec = DocumentRecord(
+            doc_id=f"bd{i}", filename=f"test{i}.pdf", category_code="半导体/工艺",
+            category_name="工艺", confidence=0.8, classified_at="2026-01-01T00:00:00Z",
+        )
+        r._doc_store_persist.add(rec)
+    res = client.post("/documents/batch-delete", json={"doc_ids": ["bd0", "bd1", "bd2"]})
+    assert res.status_code == 200
+    data = res.json()
+    assert data["deleted"] == 3
+    assert len(r._doc_store_persist.list_all()) == 0
+
+
+def test_batch_delete_partial(client, tmp_path):
+    import app.api.routes as r
+    r._doc_store_persist = DocumentStore(data_dir=str(tmp_path))
+    rec = DocumentRecord(
+        doc_id="bdx", filename="test.pdf", category_code="半导体/工艺",
+        category_name="工艺", confidence=0.8, classified_at="2026-01-01T00:00:00Z",
+    )
+    r._doc_store_persist.add(rec)
+    res = client.post("/documents/batch-delete", json={"doc_ids": ["bdx", "missing"]})
+    assert res.status_code == 200
+    data = res.json()
+    assert data["deleted"] == 1
+    assert data["not_found"] == 1

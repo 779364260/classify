@@ -19,6 +19,7 @@ from app.agent.classifier import DocumentClassifier
 from app.agent.doc_chat import DocumentChat
 from app.config import get_settings
 from app.models.schemas import (
+    BatchDeleteRequest,
     BatchDoneEvent,
     BatchErrorEvent,
     BatchResultEvent,
@@ -576,6 +577,34 @@ async def batch_confirm_documents(doc_ids: list[str]):
     return {"message": f"已确认归档 {len(doc_ids)} 篇文献", "count": len(doc_ids)}
 
 
+@router.post("/documents/batch-delete")
+async def batch_delete_documents(request: BatchDeleteRequest):
+    """批量删除文献。"""
+    store = _get_doc_store_persist()
+    deleted = 0
+    not_found = 0
+    details = []
+    for doc_id in request.doc_ids:
+        rec = store.get(doc_id)
+        if rec is None:
+            not_found += 1
+            details.append({"doc_id": doc_id, "success": False, "reason": "not_found"})
+            continue
+        # 删除 PDF 文件
+        try:
+            settings = get_settings()
+            filepath = os.path.join(settings.documents_files_path, f"{doc_id}.pdf")
+            if os.path.exists(filepath):
+                os.remove(filepath)
+        except Exception:
+            logger.warning(f"删除 PDF 文件失败: {doc_id}.pdf")
+        # 删除记录
+        store.delete(doc_id)
+        deleted += 1
+        details.append({"doc_id": doc_id, "filename": rec.filename, "success": True})
+    return {"deleted": deleted, "not_found": not_found, "details": details}
+
+
 @router.get("/folders/tree")
 async def get_folder_tree():
     """获取文件夹树。"""
@@ -618,6 +647,27 @@ async def move_document(doc_id: str, request: MoveRequest):
         raise HTTPException(status_code=400, detail="仅已归档文献可移动")
     store.move(doc_id, request.new_folder_path)
     return {"message": "文献已移动", "doc_id": doc_id, "new_folder": request.new_folder_path}
+
+
+@router.delete("/documents/{doc_id}")
+async def delete_document(doc_id: str):
+    """删除单篇文献（记录+PDF文件）。"""
+    store = _get_doc_store_persist()
+    rec = store.get(doc_id)
+    if rec is None:
+        raise HTTPException(status_code=404, detail=f"文献 {doc_id} 不存在")
+    filename = rec.filename
+    # 删除磁盘 PDF 文件（失败不阻塞记录删除）
+    try:
+        settings = get_settings()
+        filepath = os.path.join(settings.documents_files_path, f"{doc_id}.pdf")
+        if os.path.exists(filepath):
+            os.remove(filepath)
+    except Exception:
+        logger.warning(f"删除 PDF 文件失败: {doc_id}.pdf")
+    # 删除记录
+    store.delete(doc_id)
+    return {"success": True, "doc_id": doc_id, "filename": filename}
 
 
 @router.get("/health")

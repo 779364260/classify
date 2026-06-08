@@ -104,6 +104,12 @@ class DocumentRecord(BaseModel):
     archived_at: str | None = Field(description="归档时间 ISO 格式", default=None)
 
 
+class BatchDeleteRequest(BaseModel):
+    """批量删除请求体。"""
+
+    doc_ids: list[str] = Field(description="要删除的文献ID列表")
+
+
 class FolderNode(BaseModel):
     """文件夹树节点。"""
 
