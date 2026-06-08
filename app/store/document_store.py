@@ -41,7 +41,7 @@ class DocumentStore:
         self._save()
         return True
 
-    def batch_delete(self, doc_ids: list[str]) -> dict:
+    def batch_delete(self, doc_ids: list[str]) -> dict[str, int]:
         """批量删除文献记录，返回 {deleted: int, not_found: int}。"""
         deleted = 0
         not_found = 0
