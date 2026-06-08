@@ -6,6 +6,8 @@ from unittest.mock import patch, MagicMock, AsyncMock
 from app.main import app
 import app.api.routes as routes_module
 from app.models.schemas import ClassificationResult
+from app.store.document_store import DocumentStore
+from app.models.schemas import DocumentRecord
 
 
 @pytest.fixture(autouse=True)
@@ -16,12 +18,14 @@ def _reset_globals():
     routes_module._embeddings_instance = None
     routes_module._doc_store = None
     routes_module._doc_chat = None
+    routes_module._doc_store_persist = None
     yield
     routes_module._vectorstore = None
     routes_module._classifier = None
     routes_module._embeddings_instance = None
     routes_module._doc_store = None
     routes_module._doc_chat = None
+    routes_module._doc_store_persist = None
 
 
 @pytest.fixture
@@ -201,3 +205,86 @@ def test_batch_concurrent_classification(client):
         assert "test3.pdf" in text
         # Verify all 3 succeeded
         assert text.count("event: result") == 3
+
+
+def test_list_documents_empty(client, tmp_path):
+    import app.api.routes as r
+    r._doc_store_persist = DocumentStore(data_dir=str(tmp_path))
+    res = client.get("/documents")
+    assert res.status_code == 200
+    assert res.json()["documents"] == []
+
+
+def test_list_documents_with_pending(client, tmp_path):
+    import app.api.routes as r
+    r._doc_store_persist = DocumentStore(data_dir=str(tmp_path))
+    rec = DocumentRecord(
+        doc_id="test1", filename="test.pdf", category_code="半导体/工艺",
+        category_name="工艺", confidence=0.85, classified_at="2026-01-01T00:00:00Z",
+    )
+    r._doc_store_persist.add(rec)
+    res = client.get("/documents?status=pending")
+    assert res.status_code == 200
+    docs = res.json()["documents"]
+    assert len(docs) == 1
+    assert docs[0]["status"] == "pending"
+
+
+def test_confirm_document(client, tmp_path):
+    import app.api.routes as r
+    r._doc_store_persist = DocumentStore(data_dir=str(tmp_path))
+    rec = DocumentRecord(
+        doc_id="test2", filename="test.pdf", category_code="半导体/工艺",
+        category_name="工艺", confidence=0.85, classified_at="2026-01-01T00:00:00Z",
+    )
+    r._doc_store_persist.add(rec)
+    res = client.post("/documents/test2/confirm")
+    assert res.status_code == 200
+    got = r._doc_store_persist.get("test2")
+    assert got.status == "archived"
+
+
+def test_reclassify_document(client, tmp_path):
+    import app.api.routes as r
+    r._doc_store_persist = DocumentStore(data_dir=str(tmp_path))
+    rec = DocumentRecord(
+        doc_id="test3", filename="test.pdf", category_code="半导体/工艺",
+        category_name="工艺", confidence=0.85, classified_at="2026-01-01T00:00:00Z",
+    )
+    r._doc_store_persist.add(rec)
+    res = client.post("/documents/test3/reclassify", json={
+        "new_category_code": "半导体/器件",
+        "new_category_name": "器件"
+    })
+    assert res.status_code == 200
+    got = r._doc_store_persist.get("test3")
+    assert got.folder_path == "半导体/器件"
+
+
+def test_batch_confirm(client, tmp_path):
+    import app.api.routes as r
+    r._doc_store_persist = DocumentStore(data_dir=str(tmp_path))
+    for i in range(3):
+        rec = DocumentRecord(
+            doc_id=f"b{i}", filename=f"test{i}.pdf", category_code="半导体/工艺",
+            category_name="工艺", confidence=0.8, classified_at="2026-01-01T00:00:00Z",
+        )
+        r._doc_store_persist.add(rec)
+    res = client.post("/documents/batch-confirm", json=["b0", "b1", "b2"])
+    assert res.status_code == 200
+    assert len(r._doc_store_persist.list_pending()) == 0
+
+
+def test_folder_tree(client, tmp_path):
+    import app.api.routes as r
+    r._doc_store_persist = DocumentStore(data_dir=str(tmp_path))
+    rec = DocumentRecord(
+        doc_id="f1", filename="test.pdf", category_code="半导体/工艺",
+        category_name="工艺", confidence=0.85, classified_at="2026-01-01T00:00:00Z",
+    )
+    r._doc_store_persist.add(rec)
+    r._doc_store_persist.confirm("f1")
+    res = client.get("/folders/tree")
+    assert res.status_code == 200
+    tree = res.json()["tree"]
+    assert len(tree) > 0

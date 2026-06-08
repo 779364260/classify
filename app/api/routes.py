@@ -13,6 +13,8 @@ from fastapi.responses import StreamingResponse
 
 logger = logging.getLogger(__name__)
 
+from pydantic import BaseModel, Field
+
 from app.agent.classifier import DocumentClassifier
 from app.agent.doc_chat import DocumentChat
 from app.config import get_settings
@@ -492,6 +494,91 @@ async def get_rules_status():
         chunk_count=vs.chunk_count,
         last_updated=vs.last_updated,
     )
+
+
+@router.get("/documents")
+async def list_documents(status: str | None = None):
+    """获取文献列表，可按状态过滤。"""
+    store = _get_doc_store_persist()
+    if status == "pending":
+        records = store.list_pending()
+    elif status == "archived":
+        records = store.list_archived()
+    else:
+        records = store.list_all()
+    return {"documents": [r.model_dump() for r in records]}
+
+
+@router.post("/documents/{doc_id}/confirm")
+async def confirm_document(doc_id: str):
+    """确认归档单篇文献。"""
+    store = _get_doc_store_persist()
+    rec = store.get(doc_id)
+    if rec is None:
+        raise HTTPException(status_code=404, detail=f"文献 {doc_id} 不存在")
+    if rec.status == "archived":
+        raise HTTPException(status_code=400, detail="文献已归档")
+    store.confirm(doc_id)
+    return {"message": "文献已确认归档", "doc_id": doc_id}
+
+
+class ReclassifyRequest(BaseModel):
+    """修改分类请求体。"""
+    new_category_code: str = Field(description="新分类路径")
+    new_category_name: str = Field(description="新分类名称")
+
+
+@router.post("/documents/{doc_id}/reclassify")
+async def reclassify_document(doc_id: str, request: ReclassifyRequest):
+    """修改分类路径后归档。"""
+    store = _get_doc_store_persist()
+    rec = store.get(doc_id)
+    if rec is None:
+        raise HTTPException(status_code=404, detail=f"文献 {doc_id} 不存在")
+    if rec.status == "archived":
+        raise HTTPException(status_code=400, detail="文献已归档")
+    store.reclassify(doc_id, request.new_category_code, request.new_category_name)
+    return {"message": "文献已修改分类并归档", "doc_id": doc_id}
+
+
+@router.post("/documents/batch-confirm")
+async def batch_confirm_documents(doc_ids: list[str]):
+    """批量确认归档。"""
+    store = _get_doc_store_persist()
+    for doc_id in doc_ids:
+        rec = store.get(doc_id)
+        if rec is None:
+            raise HTTPException(status_code=404, detail=f"文献 {doc_id} 不存在")
+        if rec.status == "archived":
+            raise HTTPException(status_code=400, detail=f"文献 {doc_id} 已归档")
+    store.batch_confirm(doc_ids)
+    return {"message": f"已确认归档 {len(doc_ids)} 篇文献", "count": len(doc_ids)}
+
+
+@router.get("/folders/tree")
+async def get_folder_tree():
+    """获取文件夹树。"""
+    store = _get_doc_store_persist()
+    tree = store.get_folder_tree()
+    return {"tree": [node.model_dump() for node in tree]}
+
+
+class MoveRequest(BaseModel):
+    """移动文献到其他文件夹的请求体。"""
+    new_folder_path: str = Field(description="目标文件夹路径")
+
+
+@router.post("/documents/{doc_id}/move")
+async def move_document(doc_id: str, request: MoveRequest):
+    """移动已归档文献到其他文件夹（手动调整）。"""
+    store = _get_doc_store_persist()
+    rec = store.get(doc_id)
+    if rec is None:
+        raise HTTPException(status_code=404, detail=f"文献 {doc_id} 不存在")
+    if rec.status != "archived":
+        raise HTTPException(status_code=400, detail="仅已归档文献可移动")
+    store.move(doc_id, request.new_folder_path)
+    return {"message": "文献已移动", "doc_id": doc_id, "new_folder": request.new_folder_path}
 
 
 @router.get("/health")
