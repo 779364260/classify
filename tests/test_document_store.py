@@ -1,0 +1,152 @@
+import json
+import os
+
+import pytest
+
+from app.store.document_store import DocumentStore
+from app.models.schemas import DocumentRecord
+
+
+@pytest.fixture
+def store(tmp_path):
+    """创建临时目录的 DocumentStore。"""
+    return DocumentStore(data_dir=str(tmp_path))
+
+
+def _make_record(doc_id="abc123", filename="test.pdf", category_code="半导体/工艺",
+                  category_name="工艺", confidence=0.85):
+    from datetime import datetime, timezone
+    return DocumentRecord(
+        doc_id=doc_id,
+        filename=filename,
+        category_code=category_code,
+        category_name=category_name,
+        confidence=confidence,
+        classified_at=datetime.now(timezone.utc).isoformat(),
+    )
+
+
+def test_init_creates_directory(tmp_path):
+    data_dir = os.path.join(str(tmp_path), "subdir")
+    store = DocumentStore(data_dir=data_dir)
+    assert os.path.isdir(data_dir)
+
+
+def test_add_and_get_document(store):
+    rec = _make_record()
+    store.add(rec)
+    got = store.get(rec.doc_id)
+    assert got is not None
+    assert got.filename == "test.pdf"
+    assert got.status == "pending"
+
+
+def test_add_persists_to_disk(store):
+    rec = _make_record()
+    store.add(rec)
+    filepath = os.path.join(store.data_dir, "documents.json")
+    assert os.path.exists(filepath)
+    with open(filepath, "r", encoding="utf-8") as f:
+        data = json.load(f)
+    assert rec.doc_id in data
+
+
+def test_load_from_disk(store):
+    rec = _make_record()
+    store.add(rec)
+    store2 = DocumentStore(data_dir=store.data_dir)
+    store2.load()
+    got = store2.get(rec.doc_id)
+    assert got is not None
+    assert got.filename == "test.pdf"
+
+
+def test_confirm_document(store):
+    rec = _make_record()
+    store.add(rec)
+    store.confirm(rec.doc_id)
+    got = store.get(rec.doc_id)
+    assert got.status == "archived"
+    assert got.folder_path == rec.category_code
+    assert got.archived_at is not None
+
+
+def test_reclassify_document(store):
+    rec = _make_record()
+    store.add(rec)
+    store.reclassify(rec.doc_id, new_category_code="半导体/器件",
+                      new_category_name="器件")
+    got = store.get(rec.doc_id)
+    assert got.status == "archived"
+    assert got.folder_path == "半导体/器件"
+    assert got.category_code == "半导体/器件"
+
+
+def test_list_pending(store):
+    store.add(_make_record(doc_id="1", confidence=0.9))
+    store.add(_make_record(doc_id="2", confidence=0.4))
+    store.confirm("1")
+    pending = store.list_pending()
+    assert len(pending) == 1
+    assert pending[0].doc_id == "2"
+
+
+def test_list_archived(store):
+    store.add(_make_record(doc_id="1"))
+    store.add(_make_record(doc_id="2"))
+    store.confirm("1")
+    archived = store.list_archived()
+    assert len(archived) == 1
+    assert archived[0].doc_id == "1"
+
+
+def test_batch_confirm(store):
+    store.add(_make_record(doc_id="1"))
+    store.add(_make_record(doc_id="2"))
+    store.batch_confirm(["1", "2"])
+    assert len(store.list_pending()) == 0
+    assert len(store.list_archived()) == 2
+
+
+def test_folder_tree(store):
+    store.add(_make_record(doc_id="1", category_code="半导体/工艺"))
+    store.add(_make_record(doc_id="2", category_code="半导体/器件"))
+    store.add(_make_record(doc_id="3", category_code="材料/衬底"))
+    store.confirm("1")
+    store.confirm("2")
+    store.confirm("3")
+    tree = store.get_folder_tree()
+    top_names = [node.name for node in tree]
+    assert "半导体" in top_names
+    assert "材料" in top_names
+    semi = [n for n in tree if n.name == "半导体"][0]
+    child_names = [c.name for c in semi.children]
+    assert "工艺" in child_names
+    assert "器件" in child_names
+
+
+def test_folder_tree_counts(store):
+    store.add(_make_record(doc_id="1", category_code="半导体/工艺"))
+    store.add(_make_record(doc_id="2", category_code="半导体/工艺"))
+    store.add(_make_record(doc_id="3", category_code="半导体/器件"))
+    store.confirm("1")
+    store.confirm("2")
+    store.confirm("3")
+    tree = store.get_folder_tree()
+    semi = [n for n in tree if n.name == "半导体"][0]
+    gongyi = [c for c in semi.children if c.name == "工艺"][0]
+    assert gongyi.count == 2
+
+
+def test_move_document(store):
+    store.add(_make_record(doc_id="1", category_code="半导体/工艺"))
+    store.confirm("1")
+    store.move("1", "半导体/器件")
+    got = store.get("1")
+    assert got.folder_path == "半导体/器件"
+
+
+def test_move_pending_raises(store):
+    store.add(_make_record(doc_id="1"))
+    with pytest.raises(ValueError, match="仅已归档文献可移动"):
+        store.move("1", "半导体/器件")
