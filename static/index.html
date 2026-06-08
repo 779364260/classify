@@ -916,10 +916,12 @@
     }
 
     function goToReview() {
-        switchView('review');
+        switchView('view-review');
     }
 
     function renderClassifySummary(total, succeeded, failed) {
+        // 隐藏结果卡片，只保留汇总
+        document.getElementById('classify-results').innerHTML = '';
         const el = document.getElementById('classify-summary');
         el.classList.remove('hidden');
         let avgConf = '';
@@ -927,7 +929,9 @@
             const sum = classifyResultsData.reduce((acc, r) => acc + (r.result ? r.result.confidence : 0), 0);
             avgConf = ` | 平均置信度 ${(sum / classifySucceeded * 100).toFixed(0)}%`;
         }
-        document.getElementById('classify-summary-text').textContent = `全部完成：${succeeded} 成功 / ${failed} 失败${avgConf}`;
+        document.getElementById('classify-summary-text').innerHTML =
+            `全部完成：${succeeded} 成功 / ${failed} 失败${avgConf}` +
+            (succeeded > 0 ? ` &nbsp;<button onclick="goToReview()" class="text-primary-600 hover:text-primary-700 underline">去审核 →</button>` : '');
     }
 
     // ================================================================
