@@ -357,7 +357,7 @@
     <div id="reclassify-modal" class="modal-overlay hidden">
         <div class="bg-white rounded-xl shadow-2xl w-full max-w-md mx-4 overflow-hidden fade-in">
             <div class="px-5 py-4 border-b border-gray-100">
-                <h3 class="text-sm font-semibold text-gray-900">修改分类</h3>
+                <h3 id="reclassify-modal-title" class="text-sm font-semibold text-gray-900">修改主分类</h3>
                 <p id="reclassify-filename" class="text-xs text-gray-500 mt-1"></p>
             </div>
             <div class="p-5 space-y-4">
@@ -863,8 +863,7 @@
         if (status === 'success') {
             const conf = result.confidence;
             const pct = Math.round(conf * 100);
-            const parts = (result.category_code || '').split('/');
-            const path = parts.map(p => formatLabel(p)).join(' → ');
+            const allLabels = result.labels && result.labels.length > 0 ? result.labels : [{ category_code: result.category_code, category_name: result.category_name, confidence: result.confidence, reasoning: result.reasoning, rule_references: result.rule_references }];
             let badgeClass, badgeText;
             if (conf >= 0.7) { badgeClass = 'bg-accent-50 text-accent-700 border-accent-200'; badgeText = '✓ 高置信度'; }
             else if (conf >= 0.3) { badgeClass = 'bg-warning-50 text-warning-700 border-warning-200'; badgeText = '⚠ 中置信度'; }
@@ -878,23 +877,12 @@
                         <a href="${fileLink}" target="_blank" class="text-sm font-semibold text-gray-900 hover:text-primary-600 flex items-center gap-1 no-underline">📄 ${escapeHtml(filename)} <svg class="w-3 h-3 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14"/></svg></a>
                         <span class="text-xs font-medium px-2 py-0.5 rounded-full border ${badgeClass}">${badgeText}</span>
                     </div>
-                    <div class="text-sm text-gray-600 mt-1">📂 ${path}</div>
-                    <div class="flex items-center gap-3 mt-2">
-                        <div class="flex-1">
-                            <div class="w-full bg-gray-200 rounded-full h-1.5">
-                                <div class="h-1.5 rounded-full confidence-bar ${conf >= 0.7 ? 'bg-accent-500' : conf >= 0.3 ? 'bg-warning-400' : 'bg-danger-500'}" style="width: ${pct}%"></div>
-                            </div>
-                        </div>
-                        <span class="text-xs text-gray-500">${pct}%</span>
-                        <span class="text-xs px-2 py-0.5 rounded-full bg-warning-50 text-warning-700 border border-warning-200">待审核</span>
-                    </div>
+                    <div class="mt-1">${renderLabelsList(allLabels, docId || '', 'classify')}</div>
+                    <span class="inline-block text-xs px-2 py-0.5 rounded-full bg-warning-50 text-warning-700 border border-warning-200 mt-1">待审核</span>
                     <div class="mt-2">
                         <button onclick="toggleClassifyDetail('${id}')" class="text-xs text-primary-500 hover:text-primary-700">查看详情 ▾</button>
                         <div id="${id}-detail" class="hidden mt-2 space-y-2">
-                            <div class="text-xs text-gray-600 whitespace-pre-wrap bg-gray-50 rounded-lg p-3 border border-gray-100">${escapeHtml(result.reasoning || '无分类理由')}</div>
-                            ${result.rule_references && result.rule_references.length > 0 ? result.rule_references.map((ref, i) =>
-                                `<div class="text-xs bg-gray-50 rounded-lg p-3 border border-gray-100"><span class="text-primary-500 font-medium">规则 ${i+1}</span><p class="mt-1 whitespace-pre-wrap text-gray-600">${escapeHtml(ref)}</p></div>`
-                            ).join('') : ''}
+                            ${renderLabelsDetail(allLabels)}
                         </div>
                     </div>
                 </div>`);
@@ -940,6 +928,7 @@
     let pendingDocuments = [];
     let selectedDocIds = new Set();
     let reclassifyDocId = null;
+    let reclassifyLabelIndex = 0;
 
     async function fetchPendingDocuments() {
         try {
@@ -965,8 +954,7 @@
         container.innerHTML = pendingDocuments.map(doc => {
             const conf = doc.confidence;
             const pct = Math.round(conf * 100);
-            const parts = (doc.category_code || '').split('/');
-            const path = parts.map(p => formatLabel(p)).join(' → ');
+            const allLabels = doc.labels && doc.labels.length > 0 ? doc.labels : [{ category_code: doc.category_code, category_name: doc.category_name, confidence: doc.confidence, reasoning: doc.reasoning, rule_references: doc.rule_references }];
             let badgeClass, badgeText;
             if (conf >= 0.7) { badgeClass = 'bg-accent-50 text-accent-700 border-accent-200'; badgeText = '✓ 高置信度'; }
             else if (conf >= 0.3) { badgeClass = 'bg-warning-50 text-warning-700 border-warning-200'; badgeText = '⚠ 中置信度'; }
@@ -983,31 +971,20 @@
                                 <a href="${API_BASE}/documents/${doc.doc_id}/file" target="_blank" class="text-sm font-semibold text-gray-900 hover:text-primary-600 truncate no-underline flex items-center gap-1">📄 ${escapeHtml(doc.filename)} <svg class="w-3 h-3 text-gray-400 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14"/></svg></a>
                                 <span class="text-xs font-medium px-2 py-0.5 rounded-full border flex-shrink-0 ${badgeClass}">${badgeText}</span>
                             </div>
-                            <div class="text-sm text-gray-600 mt-1">📂 ${path}</div>
-                            <div class="flex items-center gap-3 mt-2">
-                                <div class="flex-1">
-                                    <div class="w-full bg-gray-200 rounded-full h-1.5">
-                                        <div class="h-1.5 rounded-full confidence-bar ${conf >= 0.7 ? 'bg-accent-500' : conf >= 0.3 ? 'bg-warning-400' : 'bg-danger-500'}" style="width: ${pct}%"></div>
-                                    </div>
-                                </div>
-                                <span class="text-xs text-gray-500">${pct}%</span>
-                            </div>
+                            <div class="mt-1">${renderLabelsList(allLabels, doc.doc_id, 'review')}</div>
                         </div>
                     </div>
                     <!-- Expandable reasoning -->
                     <div class="mt-3 ml-7">
                         <button onclick="toggleReviewDetail('${doc.doc_id}')" class="text-xs text-primary-500 hover:text-primary-700">查看理由 ▾</button>
                         <div id="review-detail-${doc.doc_id}" class="hidden mt-2 space-y-2">
-                            <div class="text-xs text-gray-600 whitespace-pre-wrap bg-gray-50 rounded-lg p-3 border border-gray-100">${escapeHtml(doc.reasoning || '无分类理由')}</div>
-                            ${doc.rule_references && doc.rule_references.length > 0 ? doc.rule_references.map((ref, i) =>
-                                `<div class="text-xs bg-gray-50 rounded-lg p-3 border border-gray-100"><span class="text-primary-500 font-medium">规则 ${i+1}</span><p class="mt-1 whitespace-pre-wrap text-gray-600">${escapeHtml(ref)}</p></div>`
-                            ).join('') : ''}
+                            ${renderLabelsDetail(allLabels)}
                         </div>
                     </div>
                     <!-- Action buttons -->
                     <div class="mt-3 ml-7 flex items-center gap-2">
                         <button onclick="confirmDocument('${doc.doc_id}')" class="px-3 py-1.5 text-xs font-medium text-accent-700 bg-accent-50 border border-accent-200 rounded-lg hover:bg-accent-100 transition-colors">✓ 确认</button>
-                        <button onclick="reclassifyDocument('${doc.doc_id}', '${escapeAttr(doc.filename)}')" class="px-3 py-1.5 text-xs font-medium text-primary-700 bg-primary-50 border border-primary-200 rounded-lg hover:bg-primary-100 transition-colors">✏️ 修改</button>
+                        <button onclick="reclassifyDocument('${doc.doc_id}', '${escapeAttr(doc.filename)}', 0)" class="px-3 py-1.5 text-xs font-medium text-primary-700 bg-primary-50 border border-primary-200 rounded-lg hover:bg-primary-100 transition-colors">✏️ 修改主分类</button>
                         <button onclick="switchToChatWithDoc('${doc.doc_id}', '${escapeAttr(doc.filename)}')" class="px-3 py-1.5 text-xs font-medium text-gray-600 bg-gray-50 border border-gray-200 rounded-lg hover:bg-gray-100 transition-colors">💬 对话</button>
                         <button onclick="deleteDocument('${doc.doc_id}', '${escapeAttr(doc.filename)}', 'review')" class="px-3 py-1.5 text-xs font-medium text-danger-700 bg-danger-50 border border-danger-200 rounded-lg hover:bg-danger-100 transition-colors">🗑️ 删除</button>
                     </div>
@@ -1018,6 +995,11 @@
 
     function toggleReviewDetail(docId) {
         const el = document.getElementById('review-detail-' + docId);
+        if (el) el.classList.toggle('hidden');
+    }
+
+    function toggleFolderDetail(docId) {
+        const el = document.getElementById('folder-detail-' + docId);
         if (el) el.classList.toggle('hidden');
     }
 
@@ -1039,15 +1021,47 @@
         }
     }
 
-    function reclassifyDocument(docId, filename) {
+    function reclassifyDocument(docId, filename, labelIndex) {
         reclassifyDocId = docId;
-        const doc = pendingDocuments.find(d => d.doc_id === docId);
+        reclassifyLabelIndex = labelIndex || 0;
+        const doc = pendingDocuments.find(d => d.doc_id === docId) || allArchivedDocs.find(d => d.doc_id === docId);
+        const allLabels = doc && doc.labels && doc.labels.length > 0 ? doc.labels : [];
+        const targetLabel = allLabels[reclassifyLabelIndex] || null;
+
+        const titleEl = document.getElementById('reclassify-modal-title');
+        titleEl.textContent = reclassifyLabelIndex === 0 ? '修改主分类' : '修改次分类 (标签' + (reclassifyLabelIndex + 1) + ')';
+
         document.getElementById('reclassify-filename').textContent = filename;
-        document.getElementById('reclassify-code').value = doc ? doc.category_code : '';
-        document.getElementById('reclassify-name').value = doc ? doc.category_name : '';
+        document.getElementById('reclassify-code').value = targetLabel ? targetLabel.category_code : (doc ? doc.category_code : '');
+        document.getElementById('reclassify-name').value = targetLabel ? targetLabel.category_name : (doc ? doc.category_name : '');
         // Populate folder tree
         renderReclassifyFolderTree();
         document.getElementById('reclassify-modal').classList.remove('hidden');
+    }
+
+    function reclassifyLabel(docId, labelIndex, labelPath, viewSource) {
+        reclassifyDocument(docId, labelPath || '', labelIndex);
+    }
+
+    async function removeLabel(docId, labelIndex, viewSource) {
+        if (!confirm('确定移除该次分类标签吗？')) return;
+        try {
+            const res = await fetch(`${API_BASE}/documents/${docId}/labels/${labelIndex}`, { method: 'DELETE' });
+            if (!res.ok) { const data = await res.json(); throw new Error(data.detail || '移除失败'); }
+            showNotice('标签已移除');
+            // Refresh the appropriate view
+            if (viewSource === 'review') {
+                fetchPendingDocuments();
+            } else if (viewSource === 'folder') {
+                const res2 = await fetch(`${API_BASE}/documents`);
+                const data2 = await res2.json();
+                allArchivedDocs = data2.documents || [];
+                renderFolderDocs();
+            }
+            fetchFolderTree();
+        } catch (e) {
+            showNotice('移除标签失败: ' + e.message);
+        }
     }
 
     function renderReclassifyFolderTree() {
@@ -1083,12 +1097,14 @@
     function closeReclassifyModal() {
         document.getElementById('reclassify-modal').classList.add('hidden');
         reclassifyDocId = null;
+        reclassifyLabelIndex = 0;
     }
 
     async function submitReclassify() {
         if (!reclassifyDocId) return;
-        // 保存 ID，closeReclassifyModal() 会清空全局变量
+        // 保存 ID 和 labelIndex，closeReclassifyModal() 会清空全局变量
         const docIdToReclassify = reclassifyDocId;
+        const labelIdx = reclassifyLabelIndex;
         const code = document.getElementById('reclassify-code').value.trim();
         const name = document.getElementById('reclassify-name').value.trim();
         if (!code || !name) {
@@ -1096,21 +1112,37 @@
             return;
         }
         try {
-            const res = await fetch(`${API_BASE}/documents/${docIdToReclassify}/reclassify`, {
+            let endpoint;
+            if (labelIdx === 0) {
+                // 修改主分类：使用原有端点（待审核→归档）或新标签端点（已归档）
+                const doc = pendingDocuments.find(d => d.doc_id === docIdToReclassify);
+                if (doc && doc.status !== 'archived') {
+                    endpoint = `${API_BASE}/documents/${docIdToReclassify}/reclassify`;
+                } else {
+                    endpoint = `${API_BASE}/documents/${docIdToReclassify}/labels/0/reclassify`;
+                }
+            } else {
+                endpoint = `${API_BASE}/documents/${docIdToReclassify}/labels/${labelIdx}/reclassify`;
+            }
+            const res = await fetch(endpoint, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ new_category_code: code, new_category_name: name }),
             });
             if (!res.ok) { const data = await res.json(); throw new Error(data.detail || '修改失败'); }
             closeReclassifyModal();
-            // Remove card
-            const card = document.getElementById('review-card-' + docIdToReclassify);
-            if (card) { card.style.opacity = '0'; setTimeout(() => card.remove(), 300); }
-            pendingDocuments = pendingDocuments.filter(d => d.doc_id !== docIdToReclassify);
-            selectedDocIds.delete(docIdToReclassify);
-            document.getElementById('review-count').textContent = pendingDocuments.length > 0 ? `(${pendingDocuments.length})` : '';
-            if (pendingDocuments.length === 0) renderPendingDocuments();
-            fetchPendingCount();
+            showNotice('分类已修改');
+            // Refresh review view
+            if (pendingDocuments.some(d => d.doc_id === docIdToReclassify)) {
+                fetchPendingDocuments();
+            }
+            // Refresh folder view
+            if (allArchivedDocs.some(d => d.doc_id === docIdToReclassify)) {
+                const res2 = await fetch(`${API_BASE}/documents`);
+                const data2 = await res2.json();
+                allArchivedDocs = data2.documents || [];
+                renderFolderDocs();
+            }
             fetchFolderTree();
         } catch (e) {
             showNotice('修改失败: ' + e.message);
@@ -1315,197 +1347,26 @@
         container.innerHTML = filtered.map(doc => {
             const conf = doc.confidence;
             const pct = Math.round(conf * 100);
-            const parts = (doc.category_code || '').split('/');
-            const path = parts.map(p => formatLabel(p)).join(' → ');
+            const allLabels = doc.labels && doc.labels.length > 0 ? doc.labels : [{ category_code: doc.category_code, category_name: doc.category_name, confidence: doc.confidence, reasoning: doc.reasoning, rule_references: doc.rule_references }];
+
             return `
             <div class="bg-white rounded-xl border border-gray-200 shadow-sm p-4 fade-in" id="folder-card-${doc.doc_id}">
                 <div class="flex items-center justify-between">
                     <a href="${API_BASE}/documents/${doc.doc_id}/file" target="_blank" class="text-sm font-semibold text-gray-900 hover:text-primary-600 no-underline flex items-center gap-1">📄 ${escapeHtml(doc.filename)} <svg class="w-3 h-3 text-gray-400 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14"/></svg></a>
                     <span class="text-xs px-2 py-0.5 rounded-full bg-accent-50 text-accent-700 border border-accent-200">已归档</span>
                 </div>
-                <div class="text-sm text-gray-600 mt-1">📂 ${path}</div>
-                <div class="flex items-center gap-3 mt-2">
-                    <div class="flex-1">
-                        <div class="w-full bg-gray-200 rounded-full h-1.5">
-                            <div class="h-1.5 rounded-full confidence-bar ${conf >= 0.7 ? 'bg-accent-500' : conf >= 0.3 ? 'bg-warning-400' : 'bg-danger-500'}" style="width: ${pct}%"></div>
-                        </div>
-                    </div>
-                    <span class="text-xs text-gray-500">${pct}%</span>
-                </div>
-                <div class="mt-3">
+                <div class="mt-1">${renderLabelsList(allLabels, doc.doc_id, 'folder')}</div>
+                <div class="mt-3 flex items-center gap-2">
                     <button onclick="toggleFolderDetail('${doc.doc_id}')" class="text-xs text-primary-500 hover:text-primary-700">查看详情 ▾</button>
-                    <div id="folder-detail-${doc.doc_id}" class="hidden mt-2 space-y-2">
-                        <div class="text-xs text-gray-600 whitespace-pre-wrap bg-gray-50 rounded-lg p-3 border border-gray-100">${escapeHtml(doc.reasoning || '无分类理由')}</div>
-                        ${doc.archived_at ? `<div class="text-xs text-gray-400">归档于 ${formatTime(doc.archived_at)}</div>` : ''}
-                    </div>
-                    <button onclick="switchToChatWithDoc('${doc.doc_id}', '${escapeAttr(doc.filename)}')" class="text-xs text-gray-500 hover:text-primary-600 ml-3">💬 对话</button>
-                    <button onclick="deleteDocument('${doc.doc_id}', '${escapeAttr(doc.filename)}', 'folder')" class="text-xs text-danger-500 hover:text-danger-700 ml-3">🗑️ 删除</button>
+                    <button onclick="switchToChatWithDoc('${doc.doc_id}', '${escapeAttr(doc.filename)}')" class="text-xs text-gray-500 hover:text-primary-600">💬 对话</button>
+                    <button onclick="deleteDocument('${doc.doc_id}', '${escapeAttr(doc.filename)}', 'folder')" class="text-xs text-danger-500 hover:text-danger-600">🗑️ 删除</button>
+                </div>
+                <div id="folder-detail-${doc.doc_id}" class="hidden mt-2 space-y-2">
+                    ${renderLabelsDetail(allLabels)}
+                    ${doc.archived_at ? `<div class="text-xs text-gray-400">归档于${formatTime(doc.archived_at)}</div>` : ''}
                 </div>
             </div>`;
         }).join('');
-    }
-
-    function toggleFolderDetail(docId) {
-        const el = document.getElementById('folder-detail-' + docId);
-        if (el) el.classList.toggle('hidden');
-    }
-
-    // ================================================================
-    // CHAT VIEW
-    // ================================================================
-    let chatMessages = [];
-    let chatDocList = [];
-    let chatDocListNeedsRefresh = false;
-    let chatHistories = {};      // { doc_id: [{role, content}, ...] }
-    let activeChatDocId = null;  // currently chatting with this document
-    let activeChatFilename = '';
-
-    async function fetchChatDocList() {
-        try {
-            const res = await fetch(`${API_BASE}/chat/documents`);
-            const data = await res.json();
-            chatDocList = data.documents || [];
-            renderChatDocChips();
-        } catch {}
-    }
-
-    function renderChatDocChips() {
-        // Use renderChatDocHeader for active document display
-        renderChatDocHeader();
-    }
-
-    async function handleChatDocUpload(input) {
-        if (input.files[0]) handleChatDocFile(input.files[0]);
-    }
-
-    async function handleChatDocFile(file) {
-        if (!file.name.toLowerCase().endsWith('.pdf')) {
-            showNotice('仅支持 PDF 文件');
-            return;
-        }
-        const formData = new FormData();
-        formData.append('file', file);
-        try {
-            const res = await fetch(`${API_BASE}/chat/documents`, { method: 'POST', body: formData });
-            if (!res.ok) { const data = await res.json(); throw new Error(data.detail || '上传失败'); }
-            const data = await res.json();
-            // Save previous chat history
-            if (activeChatDocId && chatMessages.length > 0) {
-                chatHistories[activeChatDocId] = [...chatMessages];
-            }
-            // Switch to this document's chat
-            activeChatDocId = data.doc_id;
-            activeChatFilename = file.name;
-            chatMessages = chatHistories[data.doc_id] || [];
-            renderChatMessages();
-            renderChatDocHeader();
-        } catch (e) {
-            showNotice('上传失败: ' + e.message);
-        } finally {
-            document.getElementById('chat-doc-input').value = '';
-        }
-    }
-
-    async function clearChat() {
-        if (activeChatDocId) {
-            chatHistories[activeChatDocId] = [];
-            chatMessages = [];
-        } else {
-            try {
-                await fetch(`${API_BASE}/chat/clear`, { method: 'POST' });
-            } catch {}
-            chatHistories = {};
-            chatMessages = [];
-            chatDocList = [];
-        }
-        renderChatMessages();
-        renderChatDocHeader();
-    }
-
-    function handleChatKeydown(e) {
-        if (e.key === 'Enter' && !e.shiftKey) {
-            e.preventDefault();
-            sendChatMessage();
-        }
-    }
-
-    async function sendChatMessage() {
-        const input = document.getElementById('chat-input');
-        const question = input.value.trim();
-        if (!question) return;
-        input.value = '';
-
-        chatMessages.push({ role: 'user', content: question });
-        renderChatMessages();
-
-        chatMessages.push({ role: 'assistant', content: '' });
-        const aiIdx = chatMessages.length - 1;
-        renderChatMessages();
-
-        const history = chatMessages.slice(0, -2).map(m => ({ role: m.role, content: m.content }));
-
-        try {
-            const res = await fetch(`${API_BASE}/chat`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ question, history, doc_ids: activeChatDocId ? [activeChatDocId] : [] }),
-            });
-
-            const reader = res.body.getReader();
-            const decoder = new TextDecoder();
-            let buffer = '';
-
-            while (true) {
-                const { done, value } = await reader.read();
-                if (done) break;
-
-                buffer += decoder.decode(value, { stream: true });
-                const lines = buffer.split('\n');
-                buffer = lines.pop() || '';
-
-                for (const line of lines) {
-                    if (line.startsWith('data: ')) {
-                        const data = line.slice(6);
-                        if (data === '[DONE]') continue;
-                        chatMessages[aiIdx].content += data;
-                        renderChatMessages();
-                    }
-                }
-            }
-            // Save chat history for this document
-            if (activeChatDocId) {
-                chatHistories[activeChatDocId] = [...chatMessages];
-            }
-        } catch (e) {
-            chatMessages[aiIdx].content = `请求失败: ${e.message}`;
-            renderChatMessages();
-        }
-    }
-
-    function renderChatMessages() {
-        const el = document.getElementById('chat-messages');
-
-        if (chatMessages.length === 0) {
-            el.innerHTML = `
-                <div class="flex items-center gap-2 justify-center text-gray-400 text-sm py-12">
-                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 10h.01M12 10h.01M16 10h.01M9 16H5a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v8a2 2 0 01-2 2h-5l-5 5v-5z"/></svg>
-                    上传文献后开始对话
-                </div>`;
-            return;
-        }
-
-        el.innerHTML = chatMessages.map((msg, i) => {
-            const isUser = msg.role === 'user';
-            const isStreaming = !isUser && i === chatMessages.length - 1 && msg.content === '';
-            return `
-                <div class="flex ${isUser ? 'justify-end' : 'justify-start'}">
-                    <div class="max-w-[85%] px-4 py-3 text-sm leading-relaxed ${isUser ? 'chat-bubble-user text-primary-900' : 'chat-bubble-ai text-gray-700'}">
-                        <div class="whitespace-pre-wrap">${isStreaming ? '<span class="typing-cursor"></span>' : escapeHtml(msg.content)}</div>
-                    </div>
-                </div>`;
-        }).join('');
-
-        el.scrollTop = el.scrollHeight;
     }
 
     // ================================================================
@@ -1514,6 +1375,86 @@
     function formatLabel(code) {
         return code.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
     }
+    function renderLabelsList(labels, docId, viewSource) {
+        if (!labels || labels.length === 0) return '';
+        const confColor = (c) => c >= 0.7 ? 'accent' : c >= 0.3 ? 'warning' : 'danger';
+        let html = '';
+
+        // Primary label
+        const primary = labels[0];
+        const primaryPath = (primary.category_code || '').split('/').map(p => formatLabel(p)).join(' \u2192 ');
+        const primaryPct = Math.round((primary.confidence || 0) * 100);
+        const pc = confColor(primary.confidence || 0);
+        html += '<div class="text-xs text-gray-500 font-medium uppercase tracking-wide mb-0.5">\uD83C\uDFF7\uFE0F \u4E3B\u5206\u7C7B</div>';
+        html += '<div class="text-sm font-medium text-gray-700">' + primaryPath + '</div>' +
+            '<div class="flex items-center gap-3 mt-1">' +
+            '<div class="flex-1"><div class="w-full bg-gray-200 rounded-full h-1.5">' +
+            '<div class="h-1.5 rounded-full confidence-bar bg-' + pc + '-500" style="width: ' + primaryPct + '%"></div>' +
+            '</div></div>' +
+            '<span class="text-xs text-gray-500">' + primaryPct + '%</span></div>';
+
+        // Secondary labels
+        if (labels.length > 1) {
+            html += '<div class="text-xs text-gray-500 font-medium uppercase tracking-wide mt-2 mb-0.5">\u5176\u4ED6\u5206\u7C7B</div>';
+            for (let i = 1; i < labels.length; i++) {
+                const lb = labels[i];
+                const lbPath = (lb.category_code || '').split('/').map(p => formatLabel(p)).join(' \u2192 ');
+                const lbPct = Math.round((lb.confidence || 0) * 100);
+                const lc = confColor(lb.confidence || 0);
+                html += '<div class="flex items-center gap-2 text-xs mt-1 py-1 px-2 rounded-lg bg-gray-50 border border-gray-100">' +
+                    '<span class="flex-1 truncate text-gray-600">' + lbPath + '</span>' +
+                    '<div class="w-14 bg-gray-200 rounded-full h-1 flex-shrink-0"><div class="h-1 rounded-full bg-' + lc + '-400" style="width: ' + lbPct + '%"></div></div>' +
+                    '<span class="text-gray-400 flex-shrink-0 w-7 text-right">' + lbPct + '%</span>';
+                if (docId) {
+                    html += '<button onclick="event.stopPropagation(); reclassifyLabel(\'' + docId + '\', ' + i + ', \'' + escapeAttr(lbPath) + '\', \'' + viewSource + '\')" class="ml-1 text-primary-500 hover:text-primary-700 flex-shrink-0" title="\u4FEE\u6539\u6B64\u6807\u7B7E">\u270F\uFE0F</button>' +
+                        '<button onclick="event.stopPropagation(); removeLabel(\'' + docId + '\', ' + i + ', \'' + viewSource + '\')" class="text-danger-400 hover:text-danger-600 flex-shrink-0" title="\u79FB\u9664\u6B64\u6807\u7B7E">\u2715</button>';
+                }
+                html += '</div>';
+            }
+        }
+
+        return html;
+    }
+
+    function renderLabelsDetail(labels) {
+        if (!labels || labels.length === 0) return '';
+        let html = '';
+
+        // Primary detail
+        const primary = labels[0];
+        const primaryPath = (primary.category_code || '').split('/').map(p => formatLabel(p)).join(' \u2192 ');
+        html += '<div class="text-xs text-gray-500 font-medium uppercase tracking-wide mb-1">\uD83C\uDFF7\uFE0F \u4E3B\u5206\u7C7B\u8BE6\u60C5</div>';
+        html += '<div class="text-xs bg-gray-50 rounded-lg p-3 border border-gray-100">' +
+            '<span class="font-medium text-primary-600">' + primaryPath + '</span>' +
+            '<p class="mt-1 whitespace-pre-wrap text-gray-600">' + escapeHtml(primary.reasoning || '\u65E0\u5206\u7C7B\u7406\u7531') + '</p>';
+        if (primary.rule_references && primary.rule_references.length > 0) {
+            html += primary.rule_references.map((ref, ri) =>
+                '<div class="mt-1 text-gray-500"><span class="text-primary-400">\u89C4\u5219 ' + (ri+1) + ':</span> ' + escapeHtml(ref) + '</div>'
+            ).join('');
+        }
+        html += '</div>';
+
+        // Secondary details
+        if (labels.length > 1) {
+            html += '<div class="text-xs text-gray-500 font-medium uppercase tracking-wide mt-2 mb-1">\u5176\u4ED6\u5206\u7C7B\u8BE6\u60C5</div>';
+            for (let i = 1; i < labels.length; i++) {
+                const lb = labels[i];
+                const lbPath = (lb.category_code || '').split('/').map(p => formatLabel(p)).join(' \u2192 ');
+                html += '<div class="text-xs bg-gray-50 rounded-lg p-3 border border-gray-100">' +
+                    '<span class="font-medium text-primary-600">\u6807\u7B7E' + (i + 1) + ': ' + lbPath + '</span>' +
+                    '<p class="mt-1 whitespace-pre-wrap text-gray-600">' + escapeHtml(lb.reasoning || '\u65E0\u5206\u7C7B\u7406\u7531') + '</p>';
+                if (lb.rule_references && lb.rule_references.length > 0) {
+                    html += lb.rule_references.map((ref, ri) =>
+                        '<div class="mt-1 text-gray-500"><span class="text-primary-400">\u89C4\u5219 ' + (ri+1) + ':</span> ' + escapeHtml(ref) + '</div>'
+                    ).join('');
+                }
+                html += '</div>';
+            }
+        }
+
+        return html;
+    }
+
 
     function formatTime(isoStr) {
         if (!isoStr) return '';

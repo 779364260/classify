@@ -27,6 +27,7 @@ from app.models.schemas import (
     ClassificationResult,
     DocumentRecord,
     RulesStatus,
+    LabelItem,
 )
 from app.store.document_store import DocumentStore
 from app.pdf.extractor import extract_text_from_bytes
@@ -206,6 +207,7 @@ async def classify_document(file: UploadFile = File(...)):
             reasoning=result.reasoning,
             rule_references=result.rule_references,
             low_confidence=result.low_confidence,
+            labels=result.labels,
             status="pending",
             classified_at=datetime.now(timezone.utc).isoformat(),
         )
@@ -301,6 +303,7 @@ async def classify_batch(files: list[UploadFile] = File(...)):
                         reasoning=result.reasoning,
                         rule_references=result.rule_references,
                         low_confidence=result.low_confidence,
+                        labels=result.labels,
                         status="pending",
                         classified_at=_dt.now(_tz.utc).isoformat(),
                     )
@@ -437,6 +440,8 @@ async def upload_chat_document(file: UploadFile = File(...)):
 
     pdf_bytes = await file.read()
     if len(pdf_bytes) > MAX_UPLOAD_SIZE:
+
+        
         raise HTTPException(
             status_code=413,
             detail=f"文件大小超过限制（最大 {MAX_UPLOAD_SIZE // (1024*1024)} MB）",
@@ -605,6 +610,37 @@ async def reclassify_document(doc_id: str, request: ReclassifyRequest):
         raise HTTPException(status_code=400, detail="文献已归档")
     store.reclassify(doc_id, request.new_category_code, request.new_category_name)
     return {"message": "文献已修改分类并归档", "doc_id": doc_id}
+
+
+@router.delete("/documents/{doc_id}/labels/{label_index}")
+async def remove_label(doc_id: str, label_index: int):
+    """移除指定标签（不允许移除唯一的主标签）。"""
+    store = _get_doc_store_persist()
+    rec = store.get(doc_id)
+    if rec is None:
+        raise HTTPException(status_code=404, detail=f"文献 {doc_id} 不存在")
+    try:
+        store.remove_label(doc_id, label_index)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    return {"message": "标签已移除", "doc_id": doc_id, "label_index": label_index}
+
+
+@router.post("/documents/{doc_id}/labels/{label_index}/reclassify")
+async def reclassify_label(doc_id: str, label_index: int, request: ReclassifyRequest):
+    """修改指定标签的分类路径和名称。"""
+    store = _get_doc_store_persist()
+    rec = store.get(doc_id)
+    if rec is None:
+        raise HTTPException(status_code=404, detail=f"文献 {doc_id} 不存在")
+    try:
+        store.reclassify_label(
+            doc_id, label_index,
+            request.new_category_code, request.new_category_name,
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    return {"message": "标签已修改", "doc_id": doc_id, "label_index": label_index}
 
 
 @router.post("/documents/batch-confirm")

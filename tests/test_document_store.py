@@ -1,10 +1,11 @@
+# tests/test_document_store.py
 import json
 import os
 
 import pytest
 
 from app.store.document_store import DocumentStore
-from app.models.schemas import DocumentRecord
+from app.models.schemas import DocumentRecord, LabelItem
 
 
 @pytest.fixture
@@ -14,7 +15,7 @@ def store(tmp_path):
 
 
 def _make_record(doc_id="abc123", filename="test.pdf", category_code="半导体/工艺",
-                  category_name="工艺", confidence=0.85):
+                  category_name="工艺", confidence=0.85, labels=None):
     from datetime import datetime, timezone
     return DocumentRecord(
         doc_id=doc_id,
@@ -23,6 +24,7 @@ def _make_record(doc_id="abc123", filename="test.pdf", category_code="半导体/
         category_name=category_name,
         confidence=confidence,
         classified_at=datetime.now(timezone.utc).isoformat(),
+        labels=labels or [],
     )
 
 
@@ -72,7 +74,16 @@ def test_confirm_document(store):
 
 
 def test_reclassify_document(store):
-    rec = _make_record()
+    rec = _make_record(labels=[
+        LabelItem(
+            category_code="半导体/工艺",
+            category_name="工艺",
+            confidence=0.85,
+            reasoning="主要内容",
+            rule_references=["规则1"],
+            low_confidence=False,
+        ),
+    ])
     store.add(rec)
     store.reclassify(rec.doc_id, new_category_code="半导体/器件",
                       new_category_name="器件")
@@ -80,6 +91,7 @@ def test_reclassify_document(store):
     assert got.status == "archived"
     assert got.folder_path == "半导体/器件"
     assert got.category_code == "半导体/器件"
+    assert got.labels[0].category_code == "半导体/器件"
 
 
 def test_list_pending(store):
@@ -136,6 +148,72 @@ def test_folder_tree_counts(store):
     semi = [n for n in tree if n.name == "半导体"][0]
     gongyi = [c for c in semi.children if c.name == "工艺"][0]
     assert gongyi.count == 2
+
+
+def test_folder_tree_multi_label(store):
+    """多标签文献应在文件夹树中出现在多个路径下。"""
+    store.add(_make_record(
+        doc_id="multi1",
+        category_code="半导体/工艺",
+        labels=[
+            LabelItem(
+                category_code="半导体/工艺",
+                category_name="工艺",
+                confidence=0.9,
+                reasoning="主要方向",
+                rule_references=["规则1"],
+                low_confidence=False,
+            ),
+            LabelItem(
+                category_code="半导体/器件",
+                category_name="器件",
+                confidence=0.6,
+                reasoning="次要方向",
+                rule_references=["规则2"],
+                low_confidence=False,
+            ),
+        ],
+    ))
+    store.confirm("multi1")
+    tree = store.get_folder_tree()
+    semi = [n for n in tree if n.name == "半导体"][0]
+    # 文献应同时在工艺和器件路径下
+    gongyi = [c for c in semi.children if c.name == "工艺"][0]
+    qijian = [c for c in semi.children if c.name == "器件"][0]
+    assert gongyi.count >= 1
+    assert qijian.count >= 1
+
+
+def test_list_by_folder_multi_label(store):
+    """多标签文献应出现在对应的所有文件夹列表中。"""
+    store.add(_make_record(
+        doc_id="multi2",
+        category_code="Wafer_House/Geometry",
+        labels=[
+            LabelItem(
+                category_code="Wafer_House/Geometry",
+                category_name="几何",
+                confidence=0.9,
+                reasoning="主要方向",
+                rule_references=["规则1"],
+                low_confidence=False,
+            ),
+            LabelItem(
+                category_code="Wafer_House/Surface_Defect",
+                category_name="表面缺陷",
+                confidence=0.6,
+                reasoning="次要方向",
+                rule_references=["规则2"],
+                low_confidence=False,
+            ),
+        ],
+    ))
+    store.confirm("multi2")
+    # 文献应出现在两个文件夹的列表中
+    geometry_docs = store.list_by_folder("Wafer_House/Geometry")
+    defect_docs = store.list_by_folder("Wafer_House/Surface_Defect")
+    assert any(d.doc_id == "multi2" for d in geometry_docs)
+    assert any(d.doc_id == "multi2" for d in defect_docs)
 
 
 def test_move_document(store):

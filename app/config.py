@@ -33,11 +33,14 @@ class Settings(BaseSettings):
     # 批量分类并发限制
     batch_max_concurrency: int = 5
 
-    # 批量分类文件数上限
+    # 扇量分类文件数上限
     batch_max_files: int = 20
 
     # 置信度阈值
     low_confidence_threshold: float = 0.3
+
+    # 分类采样文本长度（多段采样策略的总提取上限）
+    classification_excerpt_length: int = 6000
 
     # 对话历史最大轮数（1轮 = 1问1答）
     chat_max_history_pairs: int = 10

@@ -3,7 +3,7 @@ import os
 from collections import defaultdict
 from datetime import datetime, timezone
 
-from app.models.schemas import DocumentRecord, FolderNode
+from app.models.schemas import DocumentRecord, FolderNode, LabelItem
 
 
 class DocumentStore:
@@ -60,6 +60,8 @@ class DocumentStore:
         if rec is None:
             raise ValueError(f"文献 {doc_id} 不存在")
         rec.status = "archived"
+        # 多标签归档：主分类路径设为 folder_path，
+        # 其他标签路径存于 rec.labels
         rec.folder_path = rec.category_code
         rec.archived_at = datetime.now(timezone.utc).isoformat()
         self._save()
@@ -73,6 +75,10 @@ class DocumentStore:
         rec.category_name = new_category_name
         rec.status = "archived"
         rec.folder_path = new_category_code
+        # 更新 labels 的主标签
+        if rec.labels:
+            rec.labels[0].category_code = new_category_code
+            rec.labels[0].category_name = new_category_name
         rec.archived_at = datetime.now(timezone.utc).isoformat()
         self._save()
 
@@ -89,6 +95,56 @@ class DocumentStore:
     def list_all(self) -> list[DocumentRecord]:
         return list(self._records.values())
 
+    def remove_label(self, doc_id: str, label_index: int) -> None:
+        """移除指定标签。不允许移除唯一的主标签（label_index==0 且仅一个标签）。"""
+        rec = self._records.get(doc_id)
+        if rec is None:
+            raise ValueError(f"文献 {doc_id} 不存在")
+        if label_index < 0 or label_index >= len(rec.labels):
+            raise ValueError(f"标签索引 {label_index} 超出范围（共 {len(rec.labels)} 个标签）")
+        if label_index == 0 and len(rec.labels) <= 1:
+            raise ValueError("不能移除唯一的主分类标签")
+
+        removed = rec.labels.pop(label_index)
+
+        # 如果移除的标签路径等于 folder_path，回退到 labels[0] 的路径
+        if rec.folder_path == removed.category_code:
+            rec.folder_path = rec.labels[0].category_code
+
+        # 同步兼容字段到当前 labels[0]
+        rec.category_code = rec.labels[0].category_code
+        rec.category_name = rec.labels[0].category_name
+        rec.confidence = rec.labels[0].confidence
+        rec.reasoning = rec.labels[0].reasoning
+        rec.rule_references = rec.labels[0].rule_references
+        rec.low_confidence = rec.labels[0].low_confidence
+
+        self._save()
+
+    def reclassify_label(
+        self, doc_id: str, label_index: int,
+        new_category_code: str, new_category_name: str,
+    ) -> None:
+        """修改指定标签的分类路径和名称。"""
+        rec = self._records.get(doc_id)
+        if rec is None:
+            raise ValueError(f"文献 {doc_id} 不存在")
+        if label_index < 0 or label_index >= len(rec.labels):
+            raise ValueError(f"标签索引 {label_index} 超出范围（共 {len(rec.labels)} 个标签）")
+
+        rec.labels[label_index].category_code = new_category_code
+        rec.labels[label_index].category_name = new_category_name
+
+        # 如果修改的是主标签 (index 0)，同步兼容字段和 folder_path
+        if label_index == 0:
+            rec.category_code = new_category_code
+            rec.category_name = new_category_name
+            rec.folder_path = new_category_code
+            rec.status = "archived"
+            rec.archived_at = datetime.now(timezone.utc).isoformat()
+
+        self._save()
+
     def move(self, doc_id: str, new_folder_path: str) -> None:
         rec = self._records.get(doc_id)
         if rec is None:
@@ -101,14 +157,23 @@ class DocumentStore:
     def list_by_folder(self, folder_path: str) -> list[DocumentRecord]:
         return [
             r for r in self._records.values()
-            if r.status == "archived" and r.folder_path == folder_path
+            if r.status == "archived" and (
+                r.folder_path == folder_path or
+                any(lb.category_code == folder_path for lb in r.labels)
+            )
         ]
 
     def get_folder_tree(self) -> list[FolderNode]:
         path_counts: dict[str, int] = defaultdict(int)
         for rec in self._records.values():
-            if rec.status == "archived" and rec.folder_path:
-                path_counts[rec.folder_path] += 1
+            if rec.status == "archived":
+                # 多标签：每个标签路径都计入文件夹树
+                if rec.folder_path:
+                    path_counts[rec.folder_path] += 1
+                for label in rec.labels:
+                    label_path = label.category_code
+                    if label_path and label_path != rec.folder_path:
+                        path_counts[label_path] += 1
 
         root: list[FolderNode] = []
         node_map: dict[str, FolderNode] = {}

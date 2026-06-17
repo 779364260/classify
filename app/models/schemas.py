@@ -3,21 +3,54 @@ from typing import Literal
 from pydantic import BaseModel, Field
 
 
-class ClassificationResult(BaseModel):
-    """单篇文献分类结果。"""
+class LabelItem(BaseModel):
+    """单个分类标签。"""
 
-    category_code: str = Field(description="分类号，如 R319")
-    category_name: str = Field(description="分类名，如 医学信息技术")
+    category_code: str = Field(description="分类号路径，如 Wafer_House/Geometry/Bow_Warp")
+    category_name: str = Field(description="分类名，如 弯曲和翘曲")
     confidence: float = Field(
         description="置信度 0-1", ge=0.0, le=1.0
     )
-    reasoning: str = Field(description="分类理由")
+    reasoning: str = Field(description="分类理由，引用原文关键句")
     rule_references: list[str] = Field(
         description="引用的规则原文", default_factory=list
     )
     low_confidence: bool = Field(
         description="置信度低于阈值标记", default=False
     )
+
+
+class ClassificationResult(BaseModel):
+    """单篇文献分类结果——支持多标签。"""
+
+    labels: list[LabelItem] = Field(
+        description="分类标签列表（多标签），按置信度降序排列",
+        default_factory=list,
+    )
+    # 兼容字段：取 labels[0] 的值，方便前端无需改动即可使用
+    category_code: str = Field(description="首标签分类号（最高置信度标签，labels[0] 的快捷方式）", default="")
+    category_name: str = Field(description="首标签分类名（最高置信度标签，labels[0] 的快捷方式）", default="")
+    confidence: float = Field(
+        description="首标签置信度（最高置信度标签，labels[0] 的快捷方式）", ge=0.0, le=1.0, default=0.0
+    )
+    reasoning: str = Field(description="首标签理由（最高置信度标签，labels[0] 的快捷方式）", default="")
+    rule_references: list[str] = Field(
+        description="首标签引用规则（最高置信度标签，labels[0] 的快捷方式）", default_factory=list
+    )
+    low_confidence: bool = Field(
+        description="首标签低置信度标记（最高置信度标签，labels[0] 的快捷方式）", default=False
+    )
+
+    def sync_compatibility_fields(self) -> None:
+        """将 labels[0] 的值同步到兼容字段，确保旧代码/前端正常工作。"""
+        if self.labels:
+            primary = self.labels[0]
+            self.category_code = primary.category_code
+            self.category_name = primary.category_name
+            self.confidence = primary.confidence
+            self.reasoning = primary.reasoning
+            self.rule_references = primary.rule_references
+            self.low_confidence = primary.low_confidence
 
 
 class RulesStatus(BaseModel):
@@ -96,14 +129,17 @@ class DocumentRecord(BaseModel):
 
     doc_id: str = Field(description="文献唯一标识")
     filename: str = Field(description="文件名")
-    category_code: str = Field(description="分类号，如 R319")
-    category_name: str = Field(description="分类名")
-    confidence: float = Field(description="置信度 0-1", ge=0.0, le=1.0)
+    category_code: str = Field(description="首标签分类号", default="")
+    category_name: str = Field(description="首标签分类名", default="")
+    confidence: float = Field(description="首标签置信度 0-1", ge=0.0, le=1.0, default=0.0)
     reasoning: str = Field(description="分类理由", default="")
     rule_references: list[str] = Field(description="引用规则", default_factory=list)
     low_confidence: bool = Field(description="低置信度标记", default=False)
+    labels: list[LabelItem] = Field(
+        description="多标签分类列表（按置信度降序）", default_factory=list
+    )
     status: Literal["pending", "archived"] = Field(description="审核状态", default="pending")
-    folder_path: str = Field(description="归档文件夹路径", default="")
+    folder_path: str = Field(description="归档文件夹路径（首标签路径）", default="")
     classified_at: str = Field(description="分类时间 ISO 格式")
     archived_at: str | None = Field(description="归档时间 ISO 格式", default=None)
 
